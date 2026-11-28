@@ -1105,10 +1105,11 @@ impl App {
                 if let Mode::Zone(opts) = &self.options.mode {
                     l.ship = opts.ship;
                 }
-                l.voice = self.options.voice;
                 l
             }
         };
+        // Settings may have changed the voice while this form was put away.
+        login.set_voice(self.options.voice);
         login.error = None;
         let (art, atlas) = load_art(&self.dir, &mut run.renderer)?;
         let skin = load_skin_ui(&self.options, &self.dir, &mut run.renderer);
@@ -1477,7 +1478,7 @@ impl App {
                     self.options.player_name.as_deref(),
                     z.clone(),
                 );
-                login.voice = self.options.voice;
+                login.set_voice(self.options.voice);
                 if self.options.open_zones {
                     login.focus_zones();
                 }
@@ -1866,7 +1867,9 @@ impl App {
                     }
                 }
                 Some(Choice::Connect(mut opts)) => {
-                    keep_voice(&mut self.options, ls.login.voice);
+                    if let Some(voice) = ls.login.chosen_voice() {
+                        keep_voice(&mut self.options, voice);
+                    }
                     apply_settings(&self.options, &mut opts);
                     // The command line is for this run: what it named is not
                     // kept as the player's last zone and name.
@@ -2321,6 +2324,9 @@ impl App {
             // the two cannot answer differently.
             let wanted = wanted_scale(cfg.scale, run.window.scale_factor());
             run.scale = wanted;
+            if let Screen::Login(ls) = &mut run.screen {
+                ls.login.set_voice(cfg.voice);
+            }
             if let Screen::Game(game) = &mut run.screen {
                 game.apply_settings(
                     Some(wanted),
