@@ -669,6 +669,22 @@ fn finish_options(opts: &mut app::Options, cfg: config::Config) -> Result<(), St
     Ok(())
 }
 
+/// Lays the settings the Foundation page hands the game over `options`: the pilot's
+/// keys and macros from the account (`[keys]`, `[macros]`) and the voice the page keeps
+/// on this device (`[chat] voice`). Other sections are ignored; empty changes nothing.
+pub fn apply_page_settings(options: &mut app::Options, settings: &str) {
+    if settings.trim().is_empty() {
+        return;
+    }
+    let (pilot, warnings) = config::Config::parse(settings);
+    for warning in warnings {
+        log::warn!("pilot settings: {warning}");
+    }
+    options.bindings = pilot.bindings;
+    options.macros = pilot.macros;
+    options.voice = pilot.voice;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -678,6 +694,22 @@ mod tests {
             s.split_whitespace().map(String::from),
             &MechanismRegistry::builtin(),
         )
+    }
+
+    /// The Foundation page hands the game the pilot's keys and macros from the
+    /// account, plus the voice it keeps on this device.
+    #[test]
+    fn page_settings_carry_keys_macros_and_the_voice() {
+        let mut o = parse("--server x:1 --name Ace --password pw")
+            .unwrap()
+            .unwrap();
+        apply_page_settings(&mut o, "[chat]\nvoice = 2\nenter_to_chat = no\n");
+        assert_eq!(o.voice, 2);
+        assert!(o.enter_to_chat, "only the voice is taken from [chat]");
+        apply_page_settings(&mut o, "");
+        assert_eq!(o.voice, 2, "nothing said, nothing changed");
+        apply_page_settings(&mut o, "[chat]\nvoice = 9\n");
+        assert_eq!(o.voice, 1, "a bad voice is voice 1");
     }
 
     /// `--name` takes what SubSpace 1.34's name box takes, 23 characters, and

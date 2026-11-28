@@ -17,6 +17,7 @@ const SOUNDS = here("pkg/sounds.pack");
 const GATEWAY = "https://subspacefoundation.com:4443/play/transport";
 const BUILD = here("build.json");
 const ARENA_KEY = "foundation.arena";
+const VOICE_KEY = "foundation.voice"; // the voice others hear this pilot in, on this device
 const HEADERS = { "Content-Type": "application/json", "X-Requested-With": "dare-arena" };
 
 const $ = (id) => document.getElementById(id);
@@ -120,6 +121,14 @@ function savedArena() {
 function saveArena(name) {
   try { localStorage.setItem(ARENA_KEY, name); } catch {}
 }
+
+// ---- voice: picked in the game's Settings, kept here (the browser has no settings file) ----
+function savedVoice() {
+  try { return localStorage.getItem(VOICE_KEY) === "2" ? 2 : 1; } catch { return 1; }
+}
+globalThis.foundationSaveVoice = (voice) => {
+  try { localStorage.setItem(VOICE_KEY, String(voice === 2 ? 2 : 1)); } catch {}
+};
 
 const clean = (name) => String(name ?? "").replace(/[\t\r\n]/g, " ").trim();
 
@@ -623,7 +632,7 @@ function enter(name, pass, arena, settings) {
       return stage?.(step, ...rest);
     };
     setTimeout(() => { sounds ??= loadSounds(); }, 30000); // (a game that never says)
-    game.start_dare_in(name, pass, arena, settings);
+    game.start_dare_in(name, pass, arena, `${settings}\n[chat]\nvoice = ${savedVoice()}\n`);
   } catch (error) {
     entry.hidden = false;
     document.body.classList.remove("playing");

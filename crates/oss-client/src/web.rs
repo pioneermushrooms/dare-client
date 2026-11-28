@@ -55,6 +55,9 @@ extern "C" {
     #[wasm_bindgen(js_namespace = globalThis, js_name = foundationTutorial, catch)]
     fn js_tutorial(line: &str) -> Result<(), JsValue>;
 
+    #[wasm_bindgen(js_namespace = globalThis, js_name = foundationSaveVoice, catch)]
+    fn js_save_voice(voice: u8) -> Result<(), JsValue>;
+
     #[wasm_bindgen(js_namespace = globalThis, js_name = dareCacheSave, catch)]
     fn js_cache_save(name: &str, data: &[u8]) -> Result<(), JsValue>;
 
@@ -304,8 +307,9 @@ pub fn start_dare() -> Result<(), JsValue> {
 /// start-up screen: the page has already signed the pilot in, and `password` is what
 /// it was given to log in with. `arena` is the arena to enter, or empty for any
 /// public one. `settings` is the pilot's own keys and macros, as the `[keys]` and
-/// `[macros]` sections of the settings file (empty for the defaults); other
-/// sections in it are ignored. Leaving the zone goes back to the page.
+/// `[macros]` sections of the settings file, plus `[chat] voice` as the page keeps it
+/// on this device (empty for the defaults); other sections in it are ignored. Leaving
+/// the zone goes back to the page.
 #[wasm_bindgen]
 pub fn start_dare_in(
     name: &str,
@@ -340,14 +344,7 @@ pub fn start_dare_in(
         .map_err(|error| JsValue::from_str(&error))?
         .ok_or_else(|| JsValue::from_str("Dare client options unavailable"))?;
     options.directories.clear();
-    if !settings.trim().is_empty() {
-        let (pilot, warnings) = crate::config::Config::parse(settings);
-        for warning in warnings {
-            log::warn!("pilot settings: {warning}");
-        }
-        options.bindings = pilot.bindings;
-        options.macros = pilot.macros;
-    }
+    crate::cli::apply_page_settings(&mut options, settings);
     STARTED_FROM_PAGE.store(true, std::sync::atomic::Ordering::Relaxed);
     crate::run(options).map_err(|error| JsValue::from_str(&error))
 }
@@ -410,4 +407,10 @@ impl Drop for WebDriver {
     fn drop(&mut self) {
         self.link.close();
     }
+}
+
+/// Hands the voice saved in Settings to the page, which keeps it on this device for the
+/// next visit (the browser has no settings file). A page without the hook keeps nothing.
+pub fn save_voice(voice: u8) {
+    let _ = js_save_voice(voice);
 }
