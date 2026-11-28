@@ -98,6 +98,8 @@ pub struct Config {
     /// Enter opens the chat line; with it closed, letters drive the voice menu (V).
     /// Off: Continuum's way, every character types.
     pub enter_to_chat: bool,
+    /// The voice others hear this pilot's voice lines in: 1 or 2 (`[chat] voice`).
+    pub voice: u8,
 }
 
 impl Default for Config {
@@ -120,6 +122,7 @@ impl Default for Config {
             skin: crate::game::skin::DEFAULT_SKIN.to_owned(),
             skin_folders: Vec::new(),
             enter_to_chat: true,
+            voice: 1,
         }
     }
 }
@@ -230,6 +233,7 @@ impl Config {
                 }
                 ("audio", "mute") => flag(value).map(|b| c.mute = b),
                 ("chat", "enter_to_chat") => flag(value).map(|b| c.enter_to_chat = b),
+                ("chat", "voice") => number(value, 1, 2).map(|n| c.voice = n as u8),
                 ("audio", "volume") => number(value, 0, 100).map(|n| c.volume = n),
                 ("accessibility", "palette") => crate::game::palette::PaletteKind::from_name(value)
                     .map(|p| c.palette = p)
@@ -346,8 +350,9 @@ impl Config {
             "[chat]\n\
              ; yes: Enter opens the chat line, and V opens the voice menu. no: every\n\
              ; key types straight into chat, as in Continuum.\n\
-             enter_to_chat = {}\n\n",
-            self.enter_to_chat
+             enter_to_chat = {}\n\
+             voice = {}             ; 1 or 2: the voice others hear your voice lines in\n\n",
+            self.enter_to_chat, self.voice
         );
         s += &format!(
             "[accessibility]\n\
@@ -682,6 +687,23 @@ mod tests {
             Config::parse(&c.to_text(&MechanismRegistry::builtin())).0,
             c
         );
+    }
+
+    #[test]
+    fn voice_defaults_to_one_and_round_trips() {
+        assert_eq!(Config::default().voice, 1);
+        let (c, warnings) = Config::parse("[chat]\nvoice = 2\n");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(c.voice, 2);
+        assert_eq!(
+            Config::parse(&c.to_text(&MechanismRegistry::builtin())).0,
+            c
+        );
+        for bad in ["7", "two", "0"] {
+            let (c, warnings) = Config::parse(&format!("[chat]\nvoice = {bad}\n"));
+            assert_eq!(c.voice, 1, "{bad}");
+            assert_eq!(warnings.len(), 1, "{bad}");
+        }
     }
 
     /// A player who has just installed the client must have somewhere to play

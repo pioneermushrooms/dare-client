@@ -207,6 +207,8 @@ pub struct Options {
     pub macros: Vec<(crate::game::input::Binding, String)>,
     /// Enter opens chat; letters drive the voice menu (settings `[chat] enter_to_chat`).
     pub enter_to_chat: bool,
+    /// The voice this pilot's voice lines are said in (settings `[chat] voice`).
+    pub voice: u8,
     /// Directory servers for the zone browser.
     pub directories: Vec<String>,
     /// Connection encryption: the automatic order, or one mechanism by name.
@@ -468,6 +470,9 @@ fn skin_frame(
                     login.focus_on(f);
                     if f == crate::game::login::Field::Remember {
                         login.toggle_remember();
+                    }
+                    if f == crate::game::login::Field::Voice {
+                        login.cycle_voice(true);
                     }
                 }
                 #[cfg(target_arch = "wasm32")]
@@ -910,6 +915,8 @@ struct App {
     clicked: bool,
     /// This machine's password store, if it has one, for "Remember password".
     vault: crate::game::remember::Vault,
+    /// The profile dialog's voice samples, playing or due.
+    samples: VoiceSamples,
     /// The zone list as it stood when the player last pressed Play, as
     /// (address, name): where the window title finds a zone's name, for the
     /// zone played and for any zone a redirect sends the connection on to.
@@ -1018,6 +1025,7 @@ Put the game graphics in assets/classic beside the program, or point --assets-di
         vault: crate::game::remember::Vault::probe(),
         #[cfg(target_arch = "wasm32")]
         vault: crate::game::remember::Vault::None,
+        samples: VoiceSamples::default(),
         zone_names: Vec::new(),
         titled: None,
     };
@@ -1097,6 +1105,7 @@ impl App {
                 if let Mode::Zone(opts) = &self.options.mode {
                     l.ship = opts.ship;
                 }
+                l.voice = self.options.voice;
                 l
             }
         };
@@ -1423,6 +1432,7 @@ impl App {
                         }
                         s.macros = self.options.macros.clone();
                         s.enter_to_chat = self.options.enter_to_chat;
+                        s.voice_pack = self.options.voice;
                         s.palette = self.options.palette;
                         s.ui_scale_extra = self.options.ui_scale;
                         Screen::Game(Box::new(s))
@@ -1467,6 +1477,7 @@ impl App {
                     self.options.player_name.as_deref(),
                     z.clone(),
                 );
+                login.voice = self.options.voice;
                 if self.options.open_zones {
                     login.focus_zones();
                 }
@@ -1629,6 +1640,13 @@ impl App {
                 if let Some(who) = ls.login.take_forget() {
                     crate::game::remember::forget(&store, who);
                 }
+            }
+            if let Some(voice) = ls.login.take_sample() {
+                self.samples.start(voice, web_time::Instant::now());
+            }
+            if !self.options.mute {
+                self.samples
+                    .tick(&self.dir, self.options.volume, web_time::Instant::now());
             }
             // While the options are up they have the keyboard; the screen underneath
             // would otherwise take every character into whichever field has focus.
@@ -1834,6 +1852,7 @@ impl App {
                         Ok(mut s) => {
                             s.macros = self.options.macros.clone();
                             s.enter_to_chat = self.options.enter_to_chat;
+                            s.voice_pack = self.options.voice;
                             s.palette = self.options.palette;
                             s.ui_scale_extra = self.options.ui_scale;
                             // The start screen goes away here; its skin's texture
@@ -1847,6 +1866,7 @@ impl App {
                     }
                 }
                 Some(Choice::Connect(mut opts)) => {
+                    keep_voice(&mut self.options, ls.login.voice);
                     apply_settings(&self.options, &mut opts);
                     // The command line is for this run: what it named is not
                     // kept as the player's last zone and name.
@@ -2034,6 +2054,7 @@ impl App {
                     }
                     s.macros = self.options.macros.clone();
                     s.enter_to_chat = self.options.enter_to_chat;
+                    s.voice_pack = self.options.voice;
                     s.palette = self.options.palette;
                     s.ui_scale_extra = self.options.ui_scale;
                     run.screen = Screen::Game(Box::new(s));
@@ -2280,6 +2301,7 @@ impl App {
         o.bindings = cfg.bindings.clone();
         o.macros = cfg.macros.clone();
         o.enter_to_chat = cfg.enter_to_chat;
+        o.voice = cfg.voice;
         o.palette = cfg.palette;
         o.ui_scale = cfg.ui_scale;
         o.pad = cfg.pad.clone();
@@ -2308,6 +2330,7 @@ impl App {
                     cfg.ui_scale,
                 );
                 game.set_enter_to_chat(cfg.enter_to_chat);
+                game.voice_pack = cfg.voice;
             }
         }
         self.options.fullscreen = cfg.fullscreen;
@@ -2714,14 +2737,72 @@ fn draw_start_screen(
     }
 }
 
+/// The profile dialog's voice samples: [`crate::game::voice::SAMPLE_CODES`] in the voice
+/// just chosen, one after the other. Choosing again starts over.
+#[derive(Default)]
+struct VoiceSamples {
+    audio: Option<Audio>,
+    /// Clips still to play, and when.
+    due: Vec<(web_time::Instant, String)>,
+}
+
+impl VoiceSamples {
+    /// Seconds between the two sample lines.
+    const GAP: f32 = 0.9;
+
+    fn start(&mut self, voice: u8, now: web_time::Instant) {
+        use crate::game::voice::{PHRASES, SAMPLE_CODES, sound_for};
+        self.due = SAMPLE_CODES
+            .iter()
+            .filter_map(|code| PHRASES.iter().find(|p| p.code == *code))
+            .enumerate()
+            .map(|(i, p)| {
+                let at = now + std::time::Duration::from_secs_f32(Self::GAP * i as f32);
+                (at, format!("voice{}", sound_for(p.slot, voice)))
+            })
+            .collect();
+    }
+
+    fn tick(&mut self, dir: &AssetDirs, volume: u32, now: web_time::Instant) {
+        if self.due.first().is_none_or(|(at, _)| *at > now) {
+            return;
+        }
+        let (_, clip) = self.due.remove(0);
+        if self.audio.is_none() {
+            self.audio = Audio::new(dir, volume);
+        }
+        if let Some(audio) = &mut self.audio {
+            audio.play(&clip, 1.0, 0.0);
+        }
+    }
+}
+
+/// The voice picked in the profile dialog becomes the settings' `[chat] voice`, written
+/// to the settings file at once when it changed (the dialog has no Save of its own).
+fn keep_voice(options: &mut Options, voice: u8) {
+    if options.voice == voice && options.saved.voice == voice {
+        return;
+    }
+    options.voice = voice;
+    options.saved.voice = voice;
+    if let Some(path) = &options.settings_path
+        && let Err(e) = std::fs::write(path, options.saved.to_text(&options.supplied.mechanisms))
+    {
+        log::warn!("couldn't save the voice to {}: {e}", path.display());
+    }
+}
+
 /// The label for a field of the profile block, or `None` for the fields that are
 /// drawn as something other than a line of text.
 fn profile_label(field: crate::game::login::Field) -> Option<&'static str> {
     use crate::game::login::Field;
     match field {
-        Field::Name | Field::Password | Field::Remember | Field::Arena | Field::Server => {
-            Some(field.label())
-        }
+        Field::Name
+        | Field::Password
+        | Field::Remember
+        | Field::Arena
+        | Field::Voice
+        | Field::Server => Some(field.label()),
         Field::Ship | Field::Zones => None,
     }
 }

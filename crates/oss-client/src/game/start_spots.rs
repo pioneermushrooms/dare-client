@@ -77,6 +77,7 @@ impl Spot {
                 "Keep the password in this computer's own password store."
             }
             Spot::Field(Field::Arena) => "Arena to enter, or blank for any public one.",
+            Spot::Field(Field::Voice) => "The voice others hear your voice lines in.",
             Spot::Field(Field::Server) => "The zone's address, as host:port.",
             Spot::Field(Field::Ship) => "The ship you will fly, or spectator.",
             Spot::Field(Field::Zones) => "Zones the directory servers know about.",
