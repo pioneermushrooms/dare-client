@@ -2279,6 +2279,9 @@ impl App {
             return;
         };
         let cfg = ui.cfg.clone();
+        // The browser has no settings file: the page keeps the voice for next time.
+        #[cfg(target_arch = "wasm32")]
+        crate::web::save_voice(cfg.voice);
         self.options.saved = cfg.clone();
         let path = self.options.settings_path.clone();
         ui.status = Some(match &path {
@@ -2791,6 +2794,8 @@ fn keep_voice(options: &mut Options, voice: u8) {
     }
     options.voice = voice;
     options.saved.voice = voice;
+    #[cfg(target_arch = "wasm32")]
+    crate::web::save_voice(voice);
     if let Some(path) = &options.settings_path
         && let Err(e) = std::fs::write(path, options.saved.to_text(&options.supplied.mechanisms))
     {
