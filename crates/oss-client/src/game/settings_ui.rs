@@ -137,6 +137,8 @@ enum Row {
     Volume,
     /// `[chat] enter_to_chat`: Enter opens chat, letters drive the voice menu.
     EnterToChat,
+    /// `[chat] voice`: the voice others hear this pilot's voice lines in.
+    Voice,
     Palette,
     /// The start screen's skin, from the names given by [`SettingsUi::set_skins`].
     Skin,
@@ -193,7 +195,7 @@ impl Row {
         match self {
             Row::Scale | Row::Volume | Row::InterfaceSize => Kind::Number,
             Row::Fullscreen | Row::Vsync | Row::Mute | Row::EnterToChat => Kind::Toggle,
-            Row::Palette | Row::Skin => Kind::Choice,
+            Row::Palette | Row::Skin | Row::Voice => Kind::Choice,
             Row::Key(_) | Row::Pad(_) | Row::Macro(_) => Kind::Parts,
             Row::RestoreKeys | Row::RestorePad | Row::AddMacro => Kind::Button,
         }
@@ -389,7 +391,12 @@ impl SettingsUi {
                 v
             }
             Section::Audio => vec![Row::Mute, Row::Volume],
-            Section::Accessibility => vec![Row::Palette, Row::InterfaceSize, Row::EnterToChat],
+            Section::Accessibility => vec![
+                Row::Palette,
+                Row::InterfaceSize,
+                Row::EnterToChat,
+                Row::Voice,
+            ],
             Section::Keys => Action::ALL
                 .into_iter()
                 .map(Row::Key)
@@ -622,6 +629,10 @@ impl SettingsUi {
                 };
                 self.cfg.palette = all[next as usize];
             }
+            // Two voices: any step, wrapping or not, is the other one.
+            Row::Voice if wrap || (dir > 0) == (self.cfg.voice == 1) => {
+                self.cfg.voice = crate::game::voice::next_voice(self.cfg.voice, dir > 0);
+            }
             Row::Skin if !self.skins.is_empty() => {
                 let n = self.skins.len() as i32;
                 let i = self
@@ -747,6 +758,7 @@ impl SettingsUi {
             Row::Vsync => "Vsync".into(),
             Row::Mute => "Mute".into(),
             Row::EnterToChat => "Enter to chat".into(),
+            Row::Voice => "Voice".into(),
             Row::Volume => "Volume".into(),
             Row::Palette => "Colour palette".into(),
             Row::Skin => "Start screen skin".into(),
@@ -775,6 +787,11 @@ impl SettingsUi {
             Row::Vsync => on(self.cfg.vsync),
             Row::Mute => on(self.cfg.mute),
             Row::EnterToChat => on(self.cfg.enter_to_chat),
+            Row::Voice => crate::game::voice::VOICES
+                .iter()
+                .find(|&&(v, _)| v == self.cfg.voice)
+                .map_or("Classic", |&(_, name)| name)
+                .into(),
             Row::Volume => self.cfg.volume.to_string(),
             Row::Palette => self.cfg.palette.name().replace('_', " "),
             Row::Skin => self.cfg.skin.clone(),
@@ -827,6 +844,10 @@ impl SettingsUi {
             Row::Mute => "No sound at all. Applies at the next start.".into(),
             Row::EnterToChat => {
                 "On: Enter opens chat and V opens the voice menu. Off: keys type straight into chat."
+                    .into()
+            }
+            Row::Voice => {
+                "The voice others hear your voice lines in. Try them in the profile dialog. Applies when saved."
                     .into()
             }
             Row::Volume => "How loud, 0 to 100. Applies when saved.".into(),
@@ -1195,6 +1216,28 @@ mod tests {
         ui.capture(KeyCode::F9, true, false);
         assert_eq!(ui.cfg.macros.len(), 1);
         assert_eq!(ui.cfg.macros[0].0.mods, Mods::Shift);
+    }
+
+    /// The voice is chosen under Accessibility, next to Enter-to-chat.
+    #[test]
+    fn voice_row_picks_between_the_voices() {
+        let mut ui = SettingsUi::new_at(Config::default(), Some(Section::Accessibility));
+        for _ in 0..8 {
+            if ui.current() == Some(Row::Voice) {
+                break;
+            }
+            press(&mut ui, &[KeyCode::ArrowDown]);
+        }
+        assert_eq!(ui.current(), Some(Row::Voice));
+        assert_eq!(ui.value(Row::Voice), "Classic");
+        press(&mut ui, &[KeyCode::ArrowRight]);
+        assert_eq!(ui.cfg.voice, 2);
+        assert_eq!(ui.value(Row::Voice), "Vet pilot");
+        press(&mut ui, &[KeyCode::ArrowLeft]);
+        assert_eq!(ui.cfg.voice, 1);
+        press(&mut ui, &[KeyCode::Enter]);
+        press(&mut ui, &[KeyCode::Enter]);
+        assert_eq!(ui.cfg.voice, 1, "Enter goes round");
     }
 
     /// Tab walks the sections and comes round; Shift+Tab walks them back.

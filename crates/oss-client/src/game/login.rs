@@ -40,6 +40,9 @@ pub enum Field {
     /// password store to remember it in.
     Remember,
     Arena,
+    /// The voice others hear this pilot's voice lines in (profile dialog only). Left,
+    /// Right, Space or a click change it and play a sample.
+    Voice,
     Server,
     Ship,
     /// The zone list. It holds no text of its own: while it has the focus, Up and
@@ -78,10 +81,19 @@ impl Field {
             Field::Password => "Password",
             Field::Remember => "Remember",
             Field::Arena => "Arena",
+            Field::Voice => "Voice",
             Field::Ship => "Ship",
             Field::Zones => "Zones",
         }
     }
+}
+
+/// The name shown for a voice, from [`crate::game::voice::VOICES`].
+fn voice_name(voice: u8) -> &'static str {
+    crate::game::voice::VOICES
+        .iter()
+        .find(|&&(v, _)| v == voice)
+        .map_or("Classic", |&(_, name)| name)
 }
 
 /// What the player chose.
@@ -129,6 +141,12 @@ pub struct Login {
     /// The skinned screen's profile dialog is open: the form is just the
     /// profile's own fields.
     profile: bool,
+    /// The voice (1 or 2) this pilot's voice lines are said in; the screen saves it
+    /// as the settings' `[chat] voice` on Play.
+    pub voice: u8,
+    /// A voice just chosen, for the screen to play a sample of
+    /// ([`Login::take_sample`]).
+    sample: Option<u8>,
 }
 
 /// What the profile dialog asks for.
@@ -152,14 +170,22 @@ pub fn fields_for(profile: bool, vault: bool, browser: bool) -> &'static [Field]
 }
 
 /// The profile dialog's fields, in order.
-const PROFILE_FIELDS: [Field; 4] = [Field::Name, Field::Password, Field::Arena, Field::Server];
+const PROFILE_FIELDS: [Field; 5] = [
+    Field::Name,
+    Field::Password,
+    Field::Arena,
+    Field::Voice,
+    Field::Server,
+];
 /// The browser's: it plays on one zone, and has no password store.
-const BROWSER_PROFILE_FIELDS: [Field; 3] = [Field::Name, Field::Password, Field::Arena];
-const PROFILE_FIELDS_WITH_REMEMBER: [Field; 5] = [
+const BROWSER_PROFILE_FIELDS: [Field; 4] =
+    [Field::Name, Field::Password, Field::Arena, Field::Voice];
+const PROFILE_FIELDS_WITH_REMEMBER: [Field; 6] = [
     Field::Name,
     Field::Password,
     Field::Remember,
     Field::Arena,
+    Field::Voice,
     Field::Server,
 ];
 
@@ -180,6 +206,8 @@ impl fmt::Debug for Login {
             .field("forget", &self.forget)
             .field("base", &self.base)
             .field("profile", &self.profile)
+            .field("voice", &self.voice)
+            .field("sample", &self.sample)
             .finish()
     }
 }
@@ -205,6 +233,8 @@ impl Default for Login {
             vault: false,
             forget: None,
             profile: false,
+            voice: 1,
+            sample: None,
             base: Box::new(ServerOptions {
                 server: String::new(),
                 name: String::new(),
@@ -406,6 +436,7 @@ impl Login {
             Field::Remember => "[ ] password".into(),
             Field::Arena if self.arena.is_empty() => "(any public arena)".into(),
             Field::Arena => self.arena.clone(),
+            Field::Voice => voice_name(self.voice).into(),
             Field::Ship => ship_name(self.ship),
             Field::Zones => String::new(),
         }
@@ -489,6 +520,17 @@ impl Login {
     }
 
     /// The account whose saved password should be deleted now, once.
+    /// Steps to the next (or previous) voice and asks for a sample of it.
+    pub fn cycle_voice(&mut self, forward: bool) {
+        self.voice = crate::game::voice::next_voice(self.voice, forward);
+        self.sample = Some(self.voice);
+    }
+
+    /// The voice to play a sample of, once: the screen calls this every frame.
+    pub fn take_sample(&mut self) -> Option<u8> {
+        self.sample.take()
+    }
+
     pub fn take_forget(&mut self) -> Option<String> {
         self.forget.take()
     }
@@ -499,7 +541,7 @@ impl Login {
             Field::Name => Some(&mut self.name),
             Field::Password => Some(&mut self.password),
             Field::Arena => Some(&mut self.arena),
-            Field::Remember | Field::Ship | Field::Zones => None,
+            Field::Remember | Field::Voice | Field::Ship | Field::Zones => None,
         }
     }
 
@@ -599,6 +641,12 @@ impl Login {
                 {
                     self.toggle_remember();
                 }
+                // The voice: the same keys as the tickbox above, Left going back.
+                Some(key @ (KeyCode::Space | KeyCode::ArrowLeft | KeyCode::ArrowRight))
+                    if self.focused() == Field::Voice =>
+                {
+                    self.cycle_voice(key != KeyCode::ArrowLeft);
+                }
                 Some(KeyCode::Escape) => return Some(Choice::Quit),
                 Some(KeyCode::F2) => return Some(Choice::Options),
                 Some(KeyCode::F3) => return Some(Choice::RefreshZones),
@@ -690,7 +738,7 @@ mod tests {
     fn browser_dialog_has_no_zone_field() {
         assert_eq!(
             fields_for(true, false, true),
-            &[Field::Name, Field::Password, Field::Arena]
+            &[Field::Name, Field::Password, Field::Arena, Field::Voice]
         );
         assert!(fields_for(true, false, false).contains(&Field::Server));
         assert!(fields_for(true, true, false).contains(&Field::Server));
@@ -710,13 +758,58 @@ mod tests {
     }
 
     #[test]
+    fn every_profile_has_a_voice_line_after_the_arena() {
+        for (vault, browser) in [(false, false), (true, false), (false, true)] {
+            let f = fields_for(true, vault, browser);
+            let at = f
+                .iter()
+                .position(|&x| x == Field::Voice)
+                .expect("Voice line");
+            assert_eq!(f[at - 1], Field::Arena);
+        }
+        assert!(!fields_for(false, false, false).contains(&Field::Voice));
+    }
+
+    #[test]
+    fn left_and_right_change_the_voice_and_ask_for_a_sample() {
+        let mut l = Login::load(None, None, Box::new(Login::default().into_base()));
+        l.open_profile();
+        l.focus_on(Field::Voice);
+        assert_eq!(l.voice, 1);
+        assert_eq!(l.take_sample(), None);
+        l.input_profile(&strokes(&[KeyCode::ArrowRight], ""), false);
+        assert_eq!(l.voice, 2);
+        assert_eq!(l.take_sample(), Some(2));
+        assert_eq!(l.take_sample(), None, "asked once");
+        l.input_profile(&strokes(&[KeyCode::ArrowLeft], ""), false);
+        assert_eq!((l.voice, l.take_sample()), (1, Some(1)));
+        l.input_profile(&strokes(&[KeyCode::Space], ""), false);
+        assert_eq!(l.voice, 2, "Space changes it too");
+        assert_eq!(l.value(Field::Voice), "Vet pilot");
+    }
+
+    #[test]
+    fn enter_on_the_voice_line_plays() {
+        let mut l = Login::load(None, None, Box::new(Login::default().into_base()));
+        l.name = "Ace".into();
+        l.open_profile();
+        l.focus_on(Field::Voice);
+        l.input_profile(&strokes(&[KeyCode::ArrowRight], ""), false);
+        assert!(matches!(
+            l.input_profile(&strokes(&[KeyCode::Enter], ""), false),
+            Some(DialogResult::Play(Choice::Connect(_)))
+        ));
+        assert_eq!(l.voice, 2, "the screen reads the choice from here");
+    }
+
+    #[test]
     fn profile_input_moves_only_through_profile_fields() {
         let mut l = Login::load(None, None, Box::new(Login::default().into_base()));
         l.open_profile();
         assert_eq!(l.focused(), Field::Name);
         assert_eq!(l.input_profile(&strokes(&[], "Ace"), false), None);
         assert_eq!(l.name, "Ace");
-        for _ in 0..3 {
+        for _ in 0..4 {
             l.input_profile(&strokes(&[KeyCode::Tab], ""), false);
         }
         assert_eq!(l.focused(), Field::Server);

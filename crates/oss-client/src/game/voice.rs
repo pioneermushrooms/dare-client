@@ -2,9 +2,10 @@
 //!
 //! `V` opens it; letters walk down the menus in [`MENUS`]; the last letter of a phrase in
 //! [`PHRASES`] sends it and closes the menu in the same frame. Backspace goes up a level (and
-//! closes at the top), Esc closes, and four idle seconds close it. Sending is `?v <code>`; the
-//! zone answers with a chat line from the sender carrying the phrase's sound id (128-255), which
-//! [`clip_name`] turns into the clip to play.
+//! closes at the top), Esc closes, and four idle seconds close it. Sending is `?v <code>`, plus
+//! ` 2` for the second voice (see [`voice_command`]); the zone answers with a chat line from the
+//! sender carrying the phrase's sound id in the sender's voice ([`sound_for`]: 128 + slot, or
+//! 192 + slot), which [`clip_name`] turns into the clip to play.
 //!
 //! This is **ours**: Continuum has no voice menu. The phrase table is generated into
 //! `voice_table.rs`.
@@ -220,6 +221,40 @@ pub fn chat_help(enter_to_chat: bool) -> &'static str {
     }
 }
 
+/// The voice packs a pilot can speak in: (number sent with `?v`, name shown).
+pub const VOICES: &[(u8, &str)] = &[(1, "Classic"), (2, "Vet pilot")];
+
+/// The lines played when a pilot tries a voice (profile dialog).
+pub const SAMPLE_CODES: [&str; 2] = ["tr", "gw"];
+
+/// The chat sound id of a phrase slot in a voice: 192 + slot for voice 2, else 128 + slot
+/// (the zone's rule).
+pub fn sound_for(slot: u8, voice: u8) -> u8 {
+    if voice == 2 { 192 + slot } else { 128 + slot }
+}
+
+/// The command that says a voice line: voice 1 sends just the code, so it reads the same as
+/// before voices existed.
+pub fn voice_command(code: &str, voice: u8) -> String {
+    if voice == 2 {
+        format!("?v {code} 2")
+    } else {
+        format!("?v {code}")
+    }
+}
+
+/// The voice after (or before) `voice` in [`VOICES`], wrapping round.
+pub fn next_voice(voice: u8, forward: bool) -> u8 {
+    let i = VOICES.iter().position(|&(v, _)| v == voice).unwrap_or(0);
+    let n = VOICES.len();
+    VOICES[if forward {
+        (i + 1) % n
+    } else {
+        (i + n - 1) % n
+    }]
+    .0
+}
+
 /// The clip for a chat sound id: 128-255 are voice lines (`voice<id>`), 1-26 Continuum's
 /// classic chat sounds (`bong<id>`); anything else plays nothing.
 pub fn clip_name(sound: u8) -> Option<String> {
@@ -306,7 +341,6 @@ mod tests {
     #[test]
     fn every_phrase_is_reachable_and_ids_are_voice_range() {
         for p in PHRASES {
-            assert!((128..=255).contains(&p.sound), "{}", p.code);
             let mut m = VoiceMenu::new();
             m.press('v', 0.0);
             let (path, last) = p.code.split_at(p.code.len() - 1);
@@ -317,6 +351,53 @@ mod tests {
                 m.press(last.chars().next().unwrap(), 0.0),
                 VoiceStep::Send(p.code)
             );
+        }
+    }
+
+    #[test]
+    fn table_has_58_lines_in_unique_slots() {
+        assert_eq!(PHRASES.len(), 58);
+        let mut slots: Vec<u8> = PHRASES.iter().map(|p| p.slot).collect();
+        slots.sort_unstable();
+        slots.dedup();
+        assert_eq!(slots.len(), 58);
+        assert!(slots.iter().all(|&s| s < 64));
+    }
+
+    #[test]
+    fn sound_ids_are_per_voice() {
+        assert_eq!(sound_for(0, 1), 128);
+        assert_eq!(sound_for(0, 2), 192);
+        assert_eq!(sound_for(57, 2), 249);
+        assert_eq!(sound_for(3, 9), 131, "an unknown voice is voice 1");
+    }
+
+    #[test]
+    fn voice_command_names_voice_two_only() {
+        assert_eq!(voice_command("gw", 1), "?v gw");
+        assert_eq!(voice_command("gw", 2), "?v gw 2");
+    }
+
+    #[test]
+    fn next_voice_wraps_both_ways() {
+        assert_eq!(next_voice(1, true), 2);
+        assert_eq!(next_voice(2, true), 1);
+        assert_eq!(next_voice(1, false), 2);
+        assert_eq!(next_voice(2, false), 1);
+    }
+
+    #[test]
+    fn every_phrase_has_a_clip_in_each_voice() {
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/classic/sound");
+        for p in PHRASES {
+            for &(v, _) in VOICES {
+                let clip = dir.join(format!("voice{}.wav", sound_for(p.slot, v)));
+                assert!(clip.exists(), "{} voice {v}: {}", p.code, clip.display());
+            }
+        }
+        for code in SAMPLE_CODES {
+            assert!(PHRASES.iter().any(|p| p.code == code), "{code}");
         }
     }
 

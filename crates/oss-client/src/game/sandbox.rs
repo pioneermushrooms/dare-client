@@ -123,6 +123,8 @@ pub struct Sandbox {
     pub(super) chat: ChatLog,
     /// Enter opens the chat line; with it closed, letters drive the voice menu.
     pub enter_to_chat: bool,
+    /// The voice this pilot's voice lines are said in (1 or 2, `[chat] voice`).
+    pub voice_pack: u8,
     /// The voice menu (V).
     pub(super) voice: super::voice::VoiceMenu,
     /// How to talk is said on the first frame, once the Enter-to-chat setting is known
@@ -452,6 +454,7 @@ impl Sandbox {
             attachments: Default::default(),
             chat: ChatLog::default(),
             enter_to_chat: true,
+            voice_pack: 1,
             voice: super::voice::VoiceMenu::new(),
             chat_help_due: true,
             last_killed: None,
@@ -1282,11 +1285,11 @@ impl Sandbox {
     /// Offline there is no zone to answer, so the line is played and shown here.
     fn send_voice(&mut self, code: &str) {
         if self.net.is_some() {
-            self.send_chat_line(&format!("?v {code}"));
+            self.send_chat_line(&voice::voice_command(code, self.voice_pack));
             return;
         }
         if let Some(p) = voice::PHRASES.iter().find(|p| p.code == code) {
-            if let Some(clip) = voice::clip_name(p.sound) {
+            if let Some(clip) = voice::clip_name(voice::sound_for(p.slot, self.voice_pack)) {
                 self.sound(&clip, 1.0, None);
             }
             self.message(p.label, color::WHITE);

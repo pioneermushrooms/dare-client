@@ -447,6 +447,7 @@ fn parse_args(
             open_screen,
             macros: Vec::new(),
             enter_to_chat: true,
+            voice: 1,
             palette: Default::default(),
             ui_scale: 0,
             directories: directories.clone(),
@@ -535,6 +536,7 @@ fn parse_args(
         open_screen,
         macros: Vec::new(),
         enter_to_chat: true,
+        voice: 1,
         palette: Default::default(),
         ui_scale: 0,
         directories,
@@ -618,6 +620,7 @@ fn finish_options(opts: &mut app::Options, cfg: config::Config) -> Result<(), St
     opts.bindings = cfg.bindings;
     opts.macros = cfg.macros;
     opts.enter_to_chat = cfg.enter_to_chat;
+    opts.voice = cfg.voice;
     opts.palette = cfg.palette;
     opts.ui_scale = cfg.ui_scale;
     opts.pad = cfg.pad;
