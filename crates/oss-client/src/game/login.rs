@@ -147,6 +147,8 @@ pub struct Login {
     /// A voice just chosen, for the screen to play a sample of
     /// ([`Login::take_sample`]).
     sample: Option<u8>,
+    /// The Voice line was changed here, since the screen last set [`Login::voice`].
+    voice_chosen: bool,
 }
 
 /// What the profile dialog asks for.
@@ -208,6 +210,7 @@ impl fmt::Debug for Login {
             .field("profile", &self.profile)
             .field("voice", &self.voice)
             .field("sample", &self.sample)
+            .field("voice_chosen", &self.voice_chosen)
             .finish()
     }
 }
@@ -235,6 +238,7 @@ impl Default for Login {
             profile: false,
             voice: 1,
             sample: None,
+            voice_chosen: false,
             base: Box::new(ServerOptions {
                 server: String::new(),
                 name: String::new(),
@@ -524,6 +528,20 @@ impl Login {
     pub fn cycle_voice(&mut self, forward: bool) {
         self.voice = crate::game::voice::next_voice(self.voice, forward);
         self.sample = Some(self.voice);
+        self.voice_chosen = true;
+    }
+
+    /// The settings' voice, which the form shows until the player changes it here.
+    pub fn set_voice(&mut self, voice: u8) {
+        self.voice = voice;
+        self.voice_chosen = false;
+    }
+
+    /// The voice picked on the Voice line, if it was changed here: only that is the
+    /// dialog's to save. A form that sat unseen while Settings changed the voice
+    /// has nothing to say about it.
+    pub fn chosen_voice(&self) -> Option<u8> {
+        self.voice_chosen.then_some(self.voice)
     }
 
     /// The voice to play a sample of, once: the screen calls this every frame.
@@ -786,6 +804,20 @@ mod tests {
         l.input_profile(&strokes(&[KeyCode::Space], ""), false);
         assert_eq!(l.voice, 2, "Space changes it too");
         assert_eq!(l.value(Field::Voice), "Vet pilot");
+    }
+
+    /// Settings may change the voice while this form sits unseen; only a choice
+    /// made on the Voice line itself is the dialog's to save.
+    #[test]
+    fn only_a_voice_chosen_here_is_reported() {
+        let mut l = Login::load(None, None, Box::new(Login::default().into_base()));
+        l.open_profile();
+        assert_eq!(l.chosen_voice(), None);
+        l.voice = 2; // set by the screen from the settings
+        assert_eq!(l.chosen_voice(), None);
+        l.focus_on(Field::Voice);
+        l.input_profile(&strokes(&[KeyCode::ArrowRight], ""), false);
+        assert_eq!(l.chosen_voice(), Some(1));
     }
 
     #[test]
