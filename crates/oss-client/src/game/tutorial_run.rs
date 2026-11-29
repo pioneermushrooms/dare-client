@@ -232,8 +232,14 @@ impl TutorialRun {
             }
         }
         let check = step.check.clone();
+        let reply = step.bot_reply.clone();
         if self.is_done(&check, e, now) {
-            return self.advance(now);
+            // the step's bot answers what the player just did (the teammate's reply to their hi), then the next step
+            let next = self.advance(now);
+            return match reply {
+                Some(r) => std::iter::once(TutorialEffect::BotSays(r)).chain(next).collect(),
+                None => next,
+            };
         }
 
         if *e == TutorialEvent::Tick && now >= self.next_prompt {

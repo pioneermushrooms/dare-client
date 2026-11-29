@@ -1,0 +1,20 @@
+{
+  "name": "bot-reply",
+  "about": "A step's botReply is said when the player completes the step's check, before the next step's effects; skipping the step does not say it; a botSay is said as its own step starts, after the lines",
+  "script": {
+    "mentor": "Vex",
+    "steps": [
+      {"id": "chat", "act": 1, "lines": ["Say hi."], "botReply": {"role": "teammate", "text": "Hey rookie!"}, "cast": [{"role": "teammate", "seat": "in", "script": "ship 1\nbehaviour idle"}], "check": {"kind": "publicchat"}},
+      {"id": "intro", "act": 1, "lines": ["Meet the target."], "botSay": {"role": "target", "text": "Hello."}, "cast": [{"role": "target", "seat": "in", "script": "ship 1\nbehaviour idle"}], "check": {"kind": "green"}},
+      {"id": "chat2", "act": 1, "lines": ["Say hi again."], "botReply": {"role": "teammate", "text": "Hi again!"}, "cast": [{"role": "teammate", "seat": "in", "script": "ship 1\nbehaviour idle"}], "check": {"kind": "publicchat"}},
+      {"id": "end", "act": 1, "lines": ["Done."], "check": {"kind": "rotate"}}
+    ]
+  },
+  "start": {"step": 0, "fx": ["EngineOn", "SetCast 1", "ShowObjective none", "SetWaypoint none", "Say 1/4 0"]},
+  "events": [
+    {"event": "PickedGreen", "step": 0},
+    {"event": "SaidPublic", "step": 1, "fx": ["BotSays teammate", "EngineOn", "SetCast 1", "ShowObjective none", "SetWaypoint none", "Say 2/4 1", "BotSays target"]},
+    {"event": "PickedGreen", "step": 2, "fx": ["EngineOn", "SetCast 1", "ShowObjective none", "SetWaypoint none", "Say 3/4 2"]},
+    {"event": "Skip", "step": 3, "fx": ["EngineOn", "SetCast 0", "ShowObjective none", "SetWaypoint none", "Say 4/4 3"]}
+  ]
+}

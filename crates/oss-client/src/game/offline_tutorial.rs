@@ -1334,11 +1334,11 @@ pub(crate) mod tests {
         let cs = &f.settings;
         assert_eq!(cs.ships[0].initial_energy(), 1200);
         assert_eq!(cs.ships[0].maximum_energy(), 2000);
-        assert_eq!(cs.ships[1].initial_energy(), 80, "the Javelins");
+        assert_eq!(cs.ships[1].initial_energy(), 40, "the Javelins");
         assert_eq!(cs.ships[0].initial_guns(), 1);
         assert_eq!(cs.ships[0].shields_time(), 4500);
         // damage is configured in points and sent x1000
-        assert_eq!(cs.bullet_damage_level(), 20_000);
+        assert_eq!(cs.bullet_damage_level(), 13_000);
         assert_eq!(cs.engine_shutdown_time(), 300);
         assert_eq!(cs.prize_weights[7], 100, "PrizeWeight:Gun");
         assert_eq!(cs.prize_weights[17], 0, "PrizeWeight:Shields");
@@ -1348,7 +1348,7 @@ pub(crate) mod tests {
         // a setting arena.conf leaves alone keeps the stock value
         let stock = ArenaSettings::default();
         let a = f.arena_settings();
-        assert_eq!(a.bullet_damage_level, 20);
+        assert_eq!(a.bullet_damage_level, 13);
         assert_eq!(a.ships[0].initial_energy, 1200);
         assert_eq!(a.repel_speed, stock.repel_speed);
         assert_eq!(a.ships[0].bomb_fire_energy, stock.ships[0].bomb_fire_energy);
@@ -1380,9 +1380,9 @@ pub(crate) mod tests {
         let p = me.pos.pixels();
         let (tx, ty) = (p.x / 16, p.y / 16);
         assert!((tx - 450).abs() <= 2 && (ty - 562).abs() <= 2, "{tx},{ty}");
-        // the training's Warbird, with svs's InitialBounty prizes on top, as in the zone
+        // the training's Warbird: arena.conf's InitialBounty 0 wins over svs's 70, as in the zone
         assert_eq!(world.settings.ships[0].initial_energy, 1200);
-        assert_eq!(world.settings.ships[0].initial_bounty, 70);
+        assert_eq!(world.settings.ships[0].initial_bounty, 0);
         assert!(
             (1200..=2000).contains(&me.energy_points()),
             "{}",
@@ -1804,6 +1804,11 @@ pub(crate) mod tests {
         t.take_out();
         t.command(Command::Skip, &mut world, secs(clock + 1.0));
         let out = t.take_out();
+        // the reply waits for the player's hi: not said as the step starts
+        assert!(!out.iter().any(|o| matches!(o, Out::BotChat { .. })), "{out:?}");
+        assert!(hints(&out).contains(&"~tut~ reveal chat".to_string()));
+        t.said_public(&mut world, secs(clock + 2.0));
+        let out = t.take_out();
         assert!(
             out.contains(&Out::BotChat {
                 name: "Wingmate".into(),
@@ -1811,8 +1816,6 @@ pub(crate) mod tests {
             }),
             "{out:?}"
         );
-        assert!(hints(&out).contains(&"~tut~ reveal chat".to_string()));
-        t.said_public(&mut world, secs(clock + 2.0));
         assert_eq!(t.step_index(), step_named(&t, "ship"));
         // the ship step: any ship now, never spectating
         assert!(t.may_fly(3) && !t.may_fly(8));

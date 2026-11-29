@@ -3,6 +3,7 @@
   "acts": {"1": "CONTROLS", "2": "THE AMBUSH", "3": "OBJECTIVES"},
   "continuumKeys": {"gun": "Ctrl", "bomb": "Tab", "repel": "Shift+Ctrl", "afterburner": "Shift", "left": "Left", "right": "Right", "forward": "Up", "backward": "Down"},
   "spots": {"beacon": "450 512", "target": "458 506", "base": "450 452", "flag": "450 440", "safe": "570 450", "ball": "560 585", "home": "450 556"},
+  "doorWall": {"from": "447 458", "to": "453 459"},
   "steps": [
     {"id": "hello", "act": 1, "lines": ["Vex here. Top of the leaderboard, in case you were wondering. You weren't? Rude.", "Command says I babysit you. Fine. Try to keep up, rookie."], "pauseSeconds": 0, "check": {"kind": "none"}},
     {"id": "turn", "act": 1, "lines": ["{left} and {right} turn the ship. Spin all the way around. I'm timing you."], "objective": "Spin a full circle: {left} / {right}", "check": {"kind": "rotate"}},
@@ -20,7 +21,7 @@
     {"id": "statbox", "act": 3, "lines": ["That list? Everyone out here. Bounty is what you're worth. Mine's higher."], "reveal": ["StatBox"], "point": "StatBox", "pauseSeconds": 4, "check": {"kind": "none"}},
     {"id": "safezone", "act": 3, "lines": ["Banged up? The safe zone's on your radar. Nobody shoots in there. Rest up."], "objective": "Fly into the safe zone", "waypoint": "safe", "check": {"kind": "safezone"}},
     {"id": "green", "act": 3, "lines": ["Those little boxes are greens. Enemies drop them when they die.", "Fly through one to loot their destroyed ship. You could find something nice."], "objective": "Pick up a green", "check": {"kind": "green"}},
-    {"id": "chat", "act": 3, "lines": ["Our friend's saying hi. Press Enter, type something. Press Enter again to send.", "Be nice."], "objective": "Say hi in chat", "reveal": ["Chat"], "botSay": {"role": "teammate", "text": "Hey rookie, welcome aboard!"}, "cast": [{"role": "teammate", "seat": "in", "script": "ship 1\nbehaviour idle"}], "leanCast": [{"role": "teammate", "seat": "in", "script": "ship 1\nbehaviour idle"}], "check": {"kind": "publicchat"}},
+    {"id": "chat", "act": 3, "lines": ["Say hi to our friend. Press Enter, type something, then Enter again to send.", "Be nice."], "objective": "Say hi in chat", "reveal": ["Chat"], "botReply": {"role": "teammate", "text": "Hey rookie, welcome aboard!"}, "cast": [{"role": "teammate", "seat": "in", "script": "ship 1\nbehaviour idle"}], "leanCast": [{"role": "teammate", "seat": "in", "script": "ship 1\nbehaviour idle"}], "check": {"kind": "publicchat"}},
     {"id": "ship", "act": 3, "lines": ["Press Esc, then a number between 1 and 8 to swap your ship. Try one.", "Then crawl back to the Warbird, ship 1."], "objective": "Change ship, then back to ship 1", "check": {"kind": "shipchange"}},
     {"id": "ball", "act": 3, "lines": ["The ball: fly over it, {gun} shoots it. Put it in the goal. Like I would."], "objective": "Score a goal", "waypoint": "ball", "check": {"kind": "ballgoal"}},
     {"id": "end", "act": 3, "lines": ["That's the basics. You're almost not terrible. Almost.", "F1 has the full manual. Need a refresher? ?tutorial.", "Shipping you out to the real arena in 10 seconds. Go lose to someone."], "objective": "Heading out in 10...", "countdownSeconds": 10, "pauseSeconds": 10, "check": {"kind": "none"}}
