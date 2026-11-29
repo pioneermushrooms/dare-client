@@ -44,6 +44,7 @@ fn label(f: Field) -> &'static str {
         Field::Password => "Password",
         Field::Remember => "Remember",
         Field::Arena => "Arena",
+        Field::Voice => "Voice",
         Field::Server => "Zone",
         Field::Ship | Field::Zones => "",
     }
@@ -100,9 +101,10 @@ pub fn draw_profile_dialog(
             Field::Arena if login.arena.is_empty() && f != focus => "(any public arena)".into(),
             Field::Arena => login.arena.clone(),
             Field::Server => login.server.clone(),
+            Field::Voice => format!("< {} >", login.value(Field::Voice)),
             Field::Ship | Field::Zones => String::new(),
         };
-        let caret = f == focus && f != Field::Remember;
+        let caret = f == focus && !matches!(f, Field::Remember | Field::Voice);
         let mut shown: String = value
             .chars()
             .rev()
