@@ -72,7 +72,8 @@ Options:
   --count <n>            Run n bots (default 1)
   --fly                  Fly around (needs a ship): thrust, turn and shoot at random
   --script <file|->      Run one scripted bot: name, ship, behaviour (idle, patrol,
-                         sentry, fighter, swarm) and chat, read from the file, or from
+                         sentry, fighter, swarm; swarm
+                         shoots every `firedelay <ms>`, 100-5000) and chat, read from the file, or from
                          standard input with -. With -, the bot leaves the zone
                          when its standard input closes. Its settings override
                          the options above; the README has the format
@@ -1168,7 +1169,13 @@ fn start_bot(
     let now = driver.now_ms();
     let session = Session::with_negotiation(cfg, now, negotiation);
     let scripted = opts.host || opts.script.is_some();
-    let brain = scripted.then(|| Brain::new(s.behaviour, s.points.clone(), s.range.unwrap_or(30)));
+    let brain = scripted.then(|| {
+        let b = Brain::new(s.behaviour, s.points.clone(), s.range.unwrap_or(30));
+        match s.fire_delay_ms {
+            Some(ms) => b.with_fire_delay_ms(ms),
+            None => b,
+        }
+    });
     let talk = scripted
         .then(|| Talk::new(s, now))
         .filter(|t| !t.is_quiet());

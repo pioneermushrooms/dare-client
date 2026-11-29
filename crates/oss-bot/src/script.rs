@@ -23,7 +23,8 @@
 //! never fires), `sentry` (holds the first `point` and fires at anyone within
 //! `range` tiles), `fighter` (chases the nearest pilot and fires) or `swarm`
 //! (holds a ring `range` tiles out from the nearest pilot, facing them, and fires
-//! a bullet every 1.5 s at most; never afterburns or dodges). Points are
+//! a bullet every `firedelay` ms at most, 100-5000, default 1500; never afterburns
+//! or dodges). Points are
 //! tiles, 0-1023. `greet` is said when a pilot arrives (`{name}` is their name),
 //! `announce` every so many seconds (60 or more), and `reply` answers a chat line
 //! that starts with the keyword, publicly or privately as it was asked. A bot
@@ -70,6 +71,8 @@ pub struct Script {
     pub points: Vec<(i32, i32)>,
     /// Tiles.
     pub range: Option<i32>,
+    /// Milliseconds between a swarm bot's shots, 100-5000.
+    pub fire_delay_ms: Option<u32>,
     pub greeting: Option<String>,
     /// (every so many seconds, text).
     pub announcements: Vec<(u32, String)>,
@@ -159,6 +162,13 @@ pub fn parse(text: &str) -> Result<Script, String> {
                 }
                 s.range = Some(v as i32);
             }
+            "firedelay" => {
+                let v = num(rest, "firedelay")?;
+                if !(100..=5000).contains(&v) {
+                    return Err(at("firedelay must be 100-5000 milliseconds"));
+                }
+                s.fire_delay_ms = Some(v as u32);
+            }
             // Bots once spared names ending in this; they now go by freq.
             "peers" => {}
             "controller" => s.controller = Some(rest.to_string()).filter(|v| !v.is_empty()),
@@ -235,6 +245,13 @@ mod tests {
     }
 
     #[test]
+    fn reads_a_fire_delay() {
+        assert_eq!(parse("firedelay 250").unwrap().fire_delay_ms, Some(250));
+        assert_eq!(parse("firedelay 5000").unwrap().fire_delay_ms, Some(5000));
+        assert_eq!(parse("behaviour swarm").unwrap().fire_delay_ms, None);
+    }
+
+    #[test]
     fn refuses_bad_lines() {
         for bad in [
             "ship 9",
@@ -244,6 +261,9 @@ mod tests {
             "behaviour dance",
             "announce 5 too often",
             "range 0",
+            "firedelay 99",
+            "firedelay 5001",
+            "firedelay fast",
             "colour red",
         ] {
             assert!(parse(bad).is_err(), "{bad}");
