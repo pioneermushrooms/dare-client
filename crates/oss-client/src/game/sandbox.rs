@@ -157,9 +157,12 @@ pub struct Sandbox {
     bindings: super::input::Bindings,
     /// Macro keys: binding and the line they send.
     pub macros: Vec<(super::input::Binding, String)>,
-    /// Accessibility: colour palette and extra interface scale.
+    /// Accessibility: colour palette.
     pub palette: super::palette::PaletteKind,
-    pub ui_scale_extra: u32,
+    /// The HUD, radar, chat and label settings, as last applied.
+    view: crate::config::GameView,
+    /// The display's own whole-number scale, which a HUD size of 100% draws at.
+    base_scale: u32,
     /// The ship you're attached to as a turret.
     attached_to: Option<u16>,
     /// Every turret in the arena: rider → host.
@@ -196,6 +199,12 @@ pub struct Sandbox {
     pub(super) effects: Vec<Effect>,
     pub(super) menu: bool,
     bot_menu: bool,
+    /// The zone's bot list for the bots window (`?bots data` lines, kept out of chat).
+    bots_feed: crate::game::bots_view::BotsFeed,
+    /// The bots window (Esc then B), shown while `bot_menu` is set.
+    bots_ui: crate::game::bots_ui::BotsUi,
+    /// When the open bots window last asked for `?bots data` (None: ask at once).
+    bots_refreshed: Option<f32>,
     pub(super) fps_view: hud::FpsView,
     /// The zone's arena list, while it is on screen (Esc then A, or `?arena`).
     arena_list: Option<arenas::ArenaList>,
@@ -215,8 +224,9 @@ pub struct Sandbox {
     pub open_settings: bool,
     /// The player asked for a screenshot; the app saves the next frame.
     pub screenshot_request: bool,
-    /// Integer pixel scale (game pixel → physical pixels).
-    pub scale: u32,
+    /// World zoom: screen pixels to each game pixel, one of
+    /// [`crate::config::ZOOM_STEPS`].
+    pub scale: f32,
     audio: Option<Audio>,
     net: Option<Online>,
     /// Where the Esc menu's rows were drawn last frame, and the keystroke each
@@ -472,7 +482,8 @@ impl Sandbox {
             bindings: Default::default(),
             macros: Vec::new(),
             palette: Default::default(),
-            ui_scale_extra: 0,
+            view: Default::default(),
+            base_scale: scale.max(1),
             crowned: Default::default(),
             crown_deadline: None,
             ball_rules: net
@@ -492,6 +503,9 @@ impl Sandbox {
             effects: Vec::new(),
             menu: false,
             bot_menu: false,
+            bots_feed: Default::default(),
+            bots_ui: Default::default(),
+            bots_refreshed: None,
             fps_view: Default::default(),
             arena_list: None,
             last_ship: 0,
@@ -502,7 +516,7 @@ impl Sandbox {
             leave: false,
             open_settings: false,
             screenshot_request: false,
-            scale: scale.max(1),
+            scale: scale.max(1) as f32,
             audio,
             net,
             spectating: false,
@@ -536,7 +550,11 @@ impl Sandbox {
             .map(|i| self.world.ships[i].bounty)
             .unwrap_or(0);
         let crown = if self.crowned.contains(&id) { "^" } else { "" };
-        Some(format!("{crown}{}({bounty})", p.name))
+        match self.view.ship_names {
+            crate::config::ShipNames::NameAndBounty => Some(format!("{crown}{}({bounty})", p.name)),
+            crate::config::ShipNames::Name => Some(format!("{crown}{}", p.name)),
+            crate::config::ShipNames::Off => None,
+        }
     }
 
     pub(super) fn online(&self) -> bool {
@@ -709,6 +727,22 @@ impl Sandbox {
         self.chat.push(Message::local(text, color));
     }
 
+    /// While the bots window is open: take each new list from the zone, and ask for one every
+    /// couple of seconds. Closed, it asks for nothing.
+    fn bots_window_tick(&mut self) {
+        if !self.bot_menu {
+            self.bots_refreshed = None;
+            return;
+        }
+        if let Some(view) = self.bots_feed.take_fresh() {
+            self.bots_ui.set_view(view);
+        }
+        if crate::game::bots_ui::refresh_due(true, self.clock, self.bots_refreshed) {
+            self.bots_refreshed = Some(self.clock);
+            self.send_chat_line("?bots data");
+        }
+    }
+
     /// Adds a chat line that arrived (or was echoed) as chat type `kind`.
     /// A tutorial hint line from the zone goes to the page instead (see
     /// [`tutorial`]).
@@ -764,6 +798,11 @@ impl Sandbox {
         });
     }
 
+    /// How loud voice lines and chat sounds play, under the master volume.
+    fn voice_gain(&self) -> f32 {
+        self.view.voice_volume.min(100) as f32 / 100.0
+    }
+
     /// Plays a sound; with a position it is attenuated and panned relative to you.
     fn sound(&mut self, name: &str, gain: f32, at: Option<Pos>) {
         let (mut gain, mut pan) = (gain, 0.0);
@@ -787,6 +826,7 @@ impl Sandbox {
         let dt = gap.min(Duration::from_millis(250));
         self.last = now;
         self.clock += dt.as_secs_f32();
+        self.bots_window_tick();
         if std::mem::take(&mut self.chat_help_due) {
             self.message(voice::chat_help(self.enter_to_chat), color::GREEN);
         }
@@ -837,7 +877,10 @@ impl Sandbox {
         input.set_typing(self.menu || self.arena_settings_open || self.keys_type());
         // The settings window is not the menu: its arrows pick settings, so
         // they must not also fly the ship or slide the spectator camera.
-        input.set_captured(self.arena_settings_open);
+        input.set_captured(crate::game::bots_ui::keyboard_captured(
+            self.arena_settings_open,
+            self.bot_menu,
+        ));
         self.voice.tick(self.clock);
         // The help shows the player's own keys, so it reads the live table. Copied
         // only while it is open, which is the only time anything looks at it.
@@ -1153,7 +1196,9 @@ impl Sandbox {
         }
         if edges.contains(&Action::Menu) {
             if self.bot_menu {
-                self.bot_menu = false;
+                if !self.bots_ui.back() {
+                    self.bot_menu = false;
+                }
             } else {
                 self.menu = !self.menu;
                 if self.menu {
@@ -1263,8 +1308,8 @@ impl Sandbox {
                 }
                 Action::StatBoxUp => self.statbox.move_selection(false),
                 Action::StatBoxDown => self.statbox.move_selection(true),
-                Action::ZoomIn => self.scale = (self.scale + 1).min(8),
-                Action::ZoomOut => self.scale = self.scale.saturating_sub(1).max(1),
+                Action::ZoomIn => self.scale = crate::config::step_zoom(self.scale, 1),
+                Action::ZoomOut => self.scale = crate::config::step_zoom(self.scale, -1),
                 _ => {}
             }
         }
@@ -1290,7 +1335,7 @@ impl Sandbox {
         }
         if let Some(p) = voice::PHRASES.iter().find(|p| p.code == code) {
             if let Some(clip) = voice::clip_name(voice::sound_for(p.slot, self.voice_pack)) {
-                self.sound(&clip, 1.0, None);
+                self.sound(&clip, self.voice_gain(), None);
             }
             self.message(p.label, color::WHITE);
         }
@@ -1749,7 +1794,7 @@ impl Sandbox {
                 } => {
                     // Voice lines (128-255) and Continuum's classic chat sounds.
                     if let Some(clip) = voice::clip_name(sound) {
-                        self.sound(&clip, 1.0, None);
+                        self.sound(&clip, self.voice_gain(), None);
                     }
                     if name.is_none()
                         && let Some(secs) = voice::silence_from_notice(&text)
@@ -1758,6 +1803,12 @@ impl Sandbox {
                     }
                     if let Some(from) = chat::private_sender(kind, name.as_deref(), &text) {
                         self.chat.saw_private(&from);
+                    }
+                    if name.is_none() && self.bots_feed.line(&text) {
+                        continue;
+                    }
+                    if name.is_none() && self.bot_menu && self.bots_ui.reply(&text) {
+                        continue;
                     }
                     if name.is_none() && self.settings_chat(&text) {
                         continue;
@@ -2094,21 +2145,57 @@ impl Sandbox {
     /// Applies saved settings that can change mid-game.
     pub fn apply_settings(
         &mut self,
-        scale: Option<u32>,
         volume: u32,
         macros: Vec<(super::input::Binding, String)>,
         palette: super::palette::PaletteKind,
-        ui_scale_extra: u32,
     ) {
         self.palette = palette;
-        self.ui_scale_extra = ui_scale_extra.min(4);
-        if let Some(s) = scale {
-            self.scale = s.clamp(1, 8);
-        }
         if let Some(a) = self.audio.as_mut() {
             a.set_volume(volume);
         }
         self.macros = macros;
+    }
+
+    /// The zoom, the display's own whole-number scale, and the HUD, radar,
+    /// chat and label settings. Cheap, so the settings window calls it on
+    /// every change and the game behind it shows each one as it is made.
+    pub fn set_view(&mut self, view: &crate::config::GameView, zoom: f32, base_scale: u32) {
+        self.scale = crate::config::nearest_zoom(zoom);
+        self.base_scale = base_scale.max(1);
+        // The frame-rate line is the one the start chooses: F12 still moves
+        // it, so it is set only when the setting itself changes.
+        if view.frame_rate != self.view.frame_rate {
+            self.fps_view = match view.frame_rate {
+                crate::config::FrameRate::Off => hud::FpsView::Off,
+                crate::config::FrameRate::On => hud::FpsView::Plain,
+                crate::config::FrameRate::Detail => hud::FpsView::Detail,
+            };
+        }
+        if view.chat_lines != self.view.chat_lines {
+            self.chat
+                .set_line_count(view.chat_lines.map(|n| n as usize));
+        }
+        if view.name_width != self.view.name_width {
+            self.chat.namelen = view.name_width.clamp(1, crate::config::NAME_WIDTH_MAX) as usize;
+        }
+        self.view = *view;
+    }
+
+    /// Screen pixels to each pixel of the HUD, chat and menus: the display's
+    /// own scale (or the zoom's whole part, where that is more), at the HUD
+    /// size. Clicks on the menus are measured in these.
+    pub fn hud_scale(&self) -> f32 {
+        let base = self.base_scale.max(self.scale.floor() as u32).max(1) as f32;
+        (base * self.view.hud_size as f32 / 100.0).max(1.0)
+    }
+
+    /// The share of their usual size the radar is drawn at, and how close in
+    /// its map is.
+    pub(super) fn radar_factors(&self) -> (f32, f32) {
+        (
+            self.view.radar_size as f32 / 100.0,
+            self.view.radar_zoom as f32 / 100.0,
+        )
     }
 
     /// Your ship as the ball code needs it.
@@ -2825,14 +2912,9 @@ impl Sandbox {
         c.tints = tints;
         // The interface (HUD, text, stat box, LVZ screen objects) can be drawn larger
         // than the world for readability.
-        let mut ui = Canvas::new(
-            &self.art,
-            self.atlas,
-            r.size(),
-            self.scale + self.ui_scale_extra,
-            cam,
-        );
+        let mut ui = Canvas::new(&self.art, self.atlas, r.size(), self.hud_scale(), cam);
         ui.tints = tints;
+        ui.radar_size = self.radar_factors().0;
         let chat_top = ui.view_h - 16.0 - self.chat.visible_rows(ui.view_h, false) as f32 * 12.0;
         self.radar_line = hud::radar_text(ui.cam.0, ui.cam.1);
         self.screen_refs = hud::screen_refs(

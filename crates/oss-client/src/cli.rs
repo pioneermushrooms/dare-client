@@ -69,7 +69,7 @@ Options:
   --graphic <name>=<file>   Use this PNG/BMP as the pilot's own graphic <name>
                             (bombs, prizes...; bombs@3 for ship 3's shots only), as
                             browser play's Graphics overlay does (repeatable; testing)
-  --scale <n>               Integer pixel scale (default: from display DPI)
+  --scale <n>               Zoom, 1-8 in steps (1.25, 1.5...; default: from display DPI)
   --vsync                   Cap frame rate to the display refresh
   --fullscreen              Borderless fullscreen
   --mute                    No sound
@@ -232,9 +232,10 @@ fn parse_args(
             "--scale" => {
                 scale = Some(
                     value("--scale")?
-                        .parse::<u32>()
+                        .parse::<f32>()
                         .ok()
-                        .filter(|s| (1..=8).contains(s))
+                        .filter(|s| (1.0..=8.0).contains(s))
+                        .map(config::nearest_zoom)
                         .ok_or("--scale must be 1-8")?,
                 )
             }
@@ -449,7 +450,7 @@ fn parse_args(
             enter_to_chat: true,
             voice: 1,
             palette: Default::default(),
-            ui_scale: 0,
+            view: Default::default(),
             directories: directories.clone(),
             security: security.clone().unwrap_or_default(),
             security_from_cli: security.is_some(),
@@ -538,7 +539,7 @@ fn parse_args(
         enter_to_chat: true,
         voice: 1,
         palette: Default::default(),
-        ui_scale: 0,
+        view: Default::default(),
         directories,
         security_from_cli: security.is_some(),
         security: security.unwrap_or_default(),
@@ -622,7 +623,7 @@ fn finish_options(opts: &mut app::Options, cfg: config::Config) -> Result<(), St
     opts.enter_to_chat = cfg.enter_to_chat;
     opts.voice = cfg.voice;
     opts.palette = cfg.palette;
-    opts.ui_scale = cfg.ui_scale;
+    opts.view = cfg.view;
     opts.pad = cfg.pad;
     opts.directories.extend(cfg.directories);
     // The command line wins over the settings file. The file's word is read
@@ -669,22 +670,6 @@ fn finish_options(opts: &mut app::Options, cfg: config::Config) -> Result<(), St
     Ok(())
 }
 
-/// Lays the settings the Foundation page hands the game over `options`: the pilot's
-/// keys and macros from the account (`[keys]`, `[macros]`) and the voice the page keeps
-/// on this device (`[chat] voice`). Other sections are ignored; empty changes nothing.
-pub fn apply_page_settings(options: &mut app::Options, settings: &str) {
-    if settings.trim().is_empty() {
-        return;
-    }
-    let (pilot, warnings) = config::Config::parse(settings);
-    for warning in warnings {
-        log::warn!("pilot settings: {warning}");
-    }
-    options.bindings = pilot.bindings;
-    options.macros = pilot.macros;
-    options.voice = pilot.voice;
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -694,22 +679,6 @@ mod tests {
             s.split_whitespace().map(String::from),
             &MechanismRegistry::builtin(),
         )
-    }
-
-    /// The Foundation page hands the game the pilot's keys and macros from the
-    /// account, plus the voice it keeps on this device.
-    #[test]
-    fn page_settings_carry_keys_macros_and_the_voice() {
-        let mut o = parse("--server x:1 --name Ace --password pw")
-            .unwrap()
-            .unwrap();
-        apply_page_settings(&mut o, "[chat]\nvoice = 2\nenter_to_chat = no\n");
-        assert_eq!(o.voice, 2);
-        assert!(o.enter_to_chat, "only the voice is taken from [chat]");
-        apply_page_settings(&mut o, "");
-        assert_eq!(o.voice, 2, "nothing said, nothing changed");
-        apply_page_settings(&mut o, "[chat]\nvoice = 9\n");
-        assert_eq!(o.voice, 1, "a bad voice is voice 1");
     }
 
     /// `--name` takes what SubSpace 1.34's name box takes, 23 characters, and
@@ -956,7 +925,7 @@ mod tests {
             &o.mode,
             app::Mode::Sandbox { map: Some(map), ship: 2 } if map == &PathBuf::from("m.lvl")
         ));
-        assert_eq!((o.scale, o.vsync), (Some(2), true));
+        assert_eq!((o.scale, o.vsync), (Some(2.0), true));
         let o = parse("--sandbox --ship 2").unwrap().unwrap();
         assert!(matches!(&o.mode, app::Mode::Sandbox { map: None, ship: 1 }));
         let o = parse("--server 127.0.0.1:5000 --name Bob --ship 4 --password pw")
@@ -972,7 +941,7 @@ mod tests {
         );
         let cfg = config::Config {
             name: Some("Ace".into()),
-            scale: Some(3),
+            scale: Some(3.0),
             vsync: true,
             ..Default::default()
         };
@@ -981,7 +950,7 @@ mod tests {
             .unwrap();
         finish_options(&mut o, cfg).unwrap();
         assert!(matches!(&o.mode, app::Mode::Zone(z) if z.name == "Ace"));
-        assert_eq!((o.scale, o.vsync), (Some(2), true), "flags win");
+        assert_eq!((o.scale, o.vsync), (Some(2.0), true), "flags win");
         assert!(parse("--ship 9 --sandbox m.lvl").is_err());
         assert!(parse("--sandbox m.lvl --ship spec").is_err());
         assert!(matches!(
