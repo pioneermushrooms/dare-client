@@ -22,7 +22,8 @@
 //!   it) and the script's `doorWall` is bricked on freq 1, a row every
 //!   [`DOOR_RENEW`], until the fight ends or the player respawns;
 //! - the end step's countdown starts once its last line has been shown and had
-//!   its [`LINE_PACE`]; it ends the run, and the page shows its end card.
+//!   its [`LINE_PACE`]; it ends the run, and the page shows its end card; a Skip
+//!   of the end step shows the card at once, dropping the lines and countdown.
 //!
 //! What the page shows goes out as hint lines, in the zone's wire format
 //! ([`super::tutorial`]), plus the offline ones: `steps <n> <of> <act title>`,
@@ -1274,10 +1275,22 @@ impl OfflineTutorial {
         }
     }
 
+    /// Whether the run is in its last step, or past it with the last lines or
+    /// the end countdown still to go: a Skip there leaves at once, dropping the
+    /// lines and the countdown (as the zone does).
+    fn at_the_end(&self) -> bool {
+        self.started
+            && self.phase == Phase::Running
+            && (self.finishing
+                || self.run.done()
+                || self.run.step_index() + 1 >= self.script.steps.len())
+    }
+
     /// The run is over: the bots go and the page shows its end card.
     fn finish(&mut self, world: &mut World) {
         self.phase = Phase::Finished;
         self.countdown_waiting = None;
+        self.countdown_ends = None;
         self.engine_off = false;
         self.lines.clear();
         self.remove_all_bots(world);
@@ -1292,6 +1305,7 @@ impl OfflineTutorial {
     /// One of the page's buttons, or the typed command for it.
     pub fn command(&mut self, cmd: Command, world: &mut World, now: Duration) {
         match cmd {
+            Command::Skip if self.at_the_end() => self.finish(world),
             Command::Skip => self.feed(world, TutorialEvent::Skip, now),
             Command::Leave => self.end(world, false),
             Command::Fly => self.end(world, true),
@@ -2111,22 +2125,52 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_skipped_end_step_counts_down_at_once() {
+    fn a_skipped_end_step_shows_the_end_card_at_once() {
         let (mut world, mut t) = setup();
         t.start(&mut world, secs(0.0));
         let mut clock = 0.0;
         skip_to(&mut world, &mut t, "end", &mut clock);
         t.take_out();
-        // a skip drops the lines still to come: nothing left to read
+        // while Vex is still talking: no countdown, the end card now
         t.command(Command::Skip, &mut world, secs(clock + 0.5));
-        t.frame(&mut world, secs(clock + 0.5));
         let h = hints(&t.take_out());
-        assert!(h.contains(&"~tut~ countdown 10".to_string()), "{h:?}");
+        assert_eq!(
+            h.last().map(String::as_str),
+            Some("~tut~ finished"),
+            "{h:?}"
+        );
+        assert!(!h.iter().any(|l| l.starts_with("~tut~ countdown")), "{h:?}");
+        assert!(!h.iter().any(|l| l.starts_with("~tut~ say ")), "{h:?}");
+        // and nothing more from the clock
+        t.frame(&mut world, secs(clock + 5.0));
+        t.frame(&mut world, secs(clock + 30.0));
+        let h = hints(&t.take_out());
         assert!(!h.contains(&"~tut~ finished".to_string()), "{h:?}");
-        t.frame(&mut world, secs(clock + 10.4));
+        assert!(!h.iter().any(|l| l.starts_with("~tut~ countdown")), "{h:?}");
+    }
+
+    #[test]
+    fn a_skip_during_the_end_countdown_shows_the_end_card_at_once() {
+        let (mut world, mut t) = setup();
+        t.start(&mut world, secs(0.0));
+        let mut clock = 0.0;
+        skip_to(&mut world, &mut t, "end", &mut clock);
+        // the lines run out and the countdown starts
+        let mut now = clock;
+        let mut counting = false;
+        while !counting && now < clock + 30.0 {
+            now += 0.1;
+            t.frame(&mut world, secs(now));
+            counting = hints(&t.take_out()).contains(&"~tut~ countdown 10".to_string());
+        }
+        assert!(counting, "the countdown started");
+        t.command(Command::Skip, &mut world, secs(now + 1.0));
+        assert_eq!(
+            hints(&t.take_out()).last().map(String::as_str),
+            Some("~tut~ finished")
+        );
+        t.frame(&mut world, secs(now + 20.0));
         assert!(!hints(&t.take_out()).contains(&"~tut~ finished".to_string()));
-        t.frame(&mut world, secs(clock + 10.5));
-        assert!(hints(&t.take_out()).contains(&"~tut~ finished".to_string()));
     }
 
     #[test]
