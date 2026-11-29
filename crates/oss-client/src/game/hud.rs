@@ -306,7 +306,7 @@ pub fn draw_reveals(s: &mut Sandbox, c: &Canvas, r: &mut Renderer) {
     }
 }
 
-/// The tutorial's waypoint colours: amber with a red edge, as its LVZ arrows.
+/// The tutorial's on-screen marker colours: amber with a red edge, as its LVZ marker.
 const WAYPOINT_AMBER: [f32; 4] = [1.0, 0.69, 0.0, 1.0];
 const WAYPOINT_RED: [f32; 4] = [0.85, 0.1, 0.05, 1.0];
 /// How far in from the screen's edge the waypoint arrow stays, in interface pixels.
@@ -347,7 +347,7 @@ pub(super) fn edge_arrow(
     })
 }
 
-/// The zone's tutorial waypoint, over the world: a chevron at the screen's edge
+/// The zone's tutorial waypoint, over the world: an arrowhead at the screen's edge
 /// pointing at the spot while it is off screen, a pulsing marker on it once it
 /// is on screen. `c` is the world's canvas, `ui` the interface's.
 pub fn draw_waypoint(s: &Sandbox, c: &Canvas, ui: &Canvas, r: &mut Renderer) {
@@ -359,7 +359,7 @@ pub fn draw_waypoint(s: &Sandbox, c: &Canvas, ui: &Canvas, r: &mut Renderer) {
     let k = c.scale / ui.scale;
     let pulse = 0.5 + 0.5 * (s.clock * std::f32::consts::TAU * 1.2).sin();
     match edge_arrow((c.view_w, c.view_h), c.cam, to, WAYPOINT_MARGIN / k) {
-        Some(a) => chevron(ui, r, a.x * k, a.y * k, a.angle, 18.0 + 3.0 * pulse),
+        Some(a) => arrowhead(ui, r, a.x * k, a.y * k, a.angle),
         None => {
             let (wx, wy) = c.world_to_ui(to.0, to.1);
             let (x, y) = (wx * k, wy * k);
@@ -391,33 +391,190 @@ pub fn draw_waypoint(s: &Sandbox, c: &Canvas, ui: &Canvas, r: &mut Renderer) {
     }
 }
 
-/// A chevron `size` long with its middle at `(x, y)`, pointing `angle` (see
-/// [`EdgeArrow`]): amber, edged in red.
-fn chevron(c: &Canvas, r: &mut Renderer, x: f32, y: f32, angle: f32, size: f32) {
+/// One of the tutorial arrow's colours: the amber family of the zone's mentor
+/// box and LVZ arrows (dare-zone `tools/tutorial-lvz/arrows.js`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ink {
+    /// #ffb000, the body and its lit facet.
+    Body,
+    /// #ffe28a, edges facing the light.
+    Light,
+    /// #c98a00, edges facing away, and the facet in shade.
+    Shade,
+    /// #a86400, edges facing straight away.
+    Deep,
+    /// (24, 12, 0), the outline: dark but never black, as in the LVZ.
+    Line,
+    /// #ff3b1f, the pip.
+    Red,
+}
+
+impl Ink {
+    fn rgba(self) -> [f32; 4] {
+        let (r, g, b): (u8, u8, u8) = match self {
+            Ink::Body => (0xff, 0xb0, 0x00),
+            Ink::Light => (0xff, 0xe2, 0x8a),
+            Ink::Shade => (0xc9, 0x8a, 0x00),
+            Ink::Deep => (0xa8, 0x64, 0x00),
+            Ink::Line => (24, 12, 0),
+            Ink::Red => (0xff, 0x3b, 0x1f),
+        };
+        [
+            f32::from(r) / 255.0,
+            f32::from(g) / 255.0,
+            f32::from(b) / 255.0,
+            1.0,
+        ]
+    }
+}
+
+/// The waypoint arrowhead, in its own frame (u along the way it points, v
+/// across, interface pixels): a notched dart, tip at +u. The LVZ's arrows
+/// (dare-zone `tools/tutorial-lvz/arrows.js` ARROWHEAD) are the same polygon;
+/// keep the two in step.
+const ARROWHEAD: [(f64, f64); 4] = [(14.0, 0.0), (-10.0, 11.0), (-6.0, 0.0), (-10.0, -11.0)];
+/// The red pip: its middle's u, and its radius.
+const ARROW_PIP: (f64, f64) = (1.0, 2.2);
+/// The dark outline outside the shape, and the lit and shaded bands inside it.
+const ARROW_OUTLINE: f64 = 2.0;
+const ARROW_BEVEL: f64 = 2.0;
+/// Towards the light, on screen (y down): top left, a little more top so that
+/// no direction ties.
+const ARROW_LIGHT: (f64, f64) = (-0.6, -0.8);
+/// Half the square the arrow is drawn in (the LVZ's 40 px image).
+const ARROW_HALF: i32 = 20;
+
+/// A polygon's edges, each with its outward normal.
+fn arrow_edges(points: &[(f64, f64)]) -> Vec<[f64; 6]> {
+    let n = points.len();
+    let area: f64 = (0..n)
+        .map(|i| {
+            let (a, b) = (points[i], points[(i + 1) % n]);
+            a.0 * b.1 - b.0 * a.1
+        })
+        .sum();
+    let s = if area > 0.0 { 1.0 } else { -1.0 };
+    (0..n)
+        .map(|i| {
+            let (a, b) = (points[i], points[(i + 1) % n]);
+            let len = (b.0 - a.0).hypot(b.1 - a.1);
+            [
+                a.0,
+                a.1,
+                b.0,
+                b.1,
+                s * (b.1 - a.1) / len,
+                -s * (b.0 - a.0) / len,
+            ]
+        })
+        .collect()
+}
+
+/// Whether `(u, v)` is inside `points` (even-odd), as dare-zone's `portrait.js`.
+fn inside_polygon(points: &[(f64, f64)], u: f64, v: f64) -> bool {
+    let mut odd = false;
+    let mut j = points.len() - 1;
+    for i in 0..points.len() {
+        let ((xi, yi), (xj, yj)) = (points[i], points[j]);
+        if (yi > v) != (yj > v) && u < (xj - xi) * (v - yi) / (yj - yi) + xi {
+            odd = !odd;
+        }
+        j = i;
+    }
+    odd
+}
+
+/// The arrow's colour at `(px, py)` from its middle, pointing `angle` (see
+/// [`EdgeArrow`]); `None` where nothing is drawn. The same rules, in the same
+/// order, as the LVZ's `colourAt`, so at the eight compass points the two are
+/// the same pixels.
+fn arrow_ink(edges: &[[f64; 6]], angle: f64, px: f64, py: f64) -> Option<Ink> {
     let (ux, uy) = (angle.cos(), angle.sin());
-    let (nx, ny) = (-uy, ux);
-    let half = size / 2.0;
-    let tip = (x + ux * half, y + uy * half);
-    let back = (x - ux * half, y - uy * half);
-    let spread = size * 0.6;
-    let wings = [
-        (back.0 + nx * spread, back.1 + ny * spread),
-        (back.0 - nx * spread, back.1 - ny * spread),
-    ];
-    for (thick, rgba) in [(6.0, WAYPOINT_RED), (3.0, WAYPOINT_AMBER)] {
-        for wing in wings {
-            stroke(c, r, wing, tip, thick, rgba);
+    let (u, v) = (px * ux + py * uy, py * ux - px * uy);
+    let mut best = f64::INFINITY;
+    let mut near = edges[0];
+    for e in edges {
+        let (du, dv) = (e[2] - e[0], e[3] - e[1]);
+        let t = (((u - e[0]) * du + (v - e[1]) * dv) / (du * du + dv * dv)).clamp(0.0, 1.0);
+        let d = (u - e[0] - t * du).hypot(v - e[1] - t * dv);
+        if d < best {
+            best = d;
+            near = *e;
+        }
+    }
+    if !inside_polygon(&ARROWHEAD, u, v) {
+        return (best <= ARROW_OUTLINE).then_some(Ink::Line);
+    }
+    if (u - ARROW_PIP.0).hypot(v) <= ARROW_PIP.1 {
+        return Some(Ink::Red);
+    }
+    if best >= ARROW_BEVEL {
+        // Two facets either side of the spine: the one facing the light is lit.
+        let side = if v < 0.0 { -1.0 } else { 1.0 };
+        let lit = side * (-uy * ARROW_LIGHT.0 + ux * ARROW_LIGHT.1);
+        return Some(if lit >= 0.0 { Ink::Body } else { Ink::Shade });
+    }
+    let (nx, ny) = (near[4], near[5]);
+    let (sx, sy) = (nx * ux - ny * uy, nx * uy + ny * ux);
+    let lit = sx * ARROW_LIGHT.0 + sy * ARROW_LIGHT.1;
+    Some(if lit > 0.3 {
+        Ink::Light
+    } else if lit < -0.85 {
+        Ink::Deep
+    } else if lit < -0.3 {
+        Ink::Shade
+    } else {
+        Ink::Body
+    })
+}
+
+/// The tutorial's arrowhead with its middle at `(x, y)` (rounded to a whole
+/// interface pixel, as the LVZ image's middle is), pointing `angle` (see
+/// [`EdgeArrow`]): solid amber, bevelled, with a red pip and a dark outline,
+/// one interface pixel at a time in runs of a colour.
+fn arrowhead(c: &Canvas, r: &mut Renderer, x: f32, y: f32, angle: f32) {
+    let (x, y) = (x.round(), y.round());
+    let (edges, angle) = (arrow_edges(&ARROWHEAD), f64::from(angle));
+    for row in -ARROW_HALF..ARROW_HALF {
+        let py = f64::from(row) + 0.5;
+        let mut run: Option<(i32, Ink)> = None;
+        for col in -ARROW_HALF..=ARROW_HALF {
+            let ink = (col < ARROW_HALF)
+                .then(|| arrow_ink(&edges, angle, f64::from(col) + 0.5, py))
+                .flatten();
+            if run.map(|(_, i)| i) == ink {
+                continue;
+            }
+            if let Some((from, i)) = run {
+                c.rect(
+                    r,
+                    x + from as f32,
+                    y + row as f32,
+                    (col - from) as f32,
+                    1.0,
+                    i.rgba(),
+                );
+            }
+            run = ink.map(|i| (col, i));
         }
     }
 }
 
-/// A line from `a` to `b`, `thick` across, as a run of small squares.
-fn stroke(c: &Canvas, r: &mut Renderer, a: (f32, f32), b: (f32, f32), thick: f32, rgba: [f32; 4]) {
-    let steps = (b.0 - a.0).hypot(b.1 - a.1).ceil().max(1.0) as usize;
-    for i in 0..=steps {
-        let t = i as f32 / steps as f32;
-        let (x, y) = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
-        c.rect(r, x - thick / 2.0, y - thick / 2.0, thick, thick, rgba);
+/// The waypoint on the radar, a small amber diamond in the arrow's dark outline,
+/// its middle at `(x, y)`.
+fn radar_diamond(c: &Canvas, r: &mut Renderer, x: f32, y: f32) {
+    for row in -4..4 {
+        for col in -4..4 {
+            let d = (col as f32 + 0.5).abs() + (row as f32 + 0.5).abs();
+            let ink = if d <= 2.0 {
+                Ink::Body
+            } else if d <= 4.0 {
+                Ink::Line
+            } else {
+                continue;
+            };
+            c.rect(r, x + col as f32, y + row as f32, 1.0, 1.0, ink.rgba());
+        }
     }
 }
 
@@ -890,14 +1047,12 @@ fn draw_radar(s: &mut Sandbox, c: &Canvas, r: &mut Renderer) {
             }
         }
     }
-    // The tutorial's waypoint, over everything else: amber, edged in red.
+    // The tutorial's waypoint, over everything else: the arrow's amber diamond.
     if let Some((tx, ty)) = s.waypoint {
         let (px, py) = (f32::from(tx) * 16.0 + 8.0, f32::from(ty) * 16.0 + 8.0);
         let (rx, ry) = ((to_radar(px) - min_x) / k, (to_radar(py) - min_y) / k);
-        if rx >= 1.0 && ry >= 1.0 && rx < dim - 3.0 && ry < dim - 3.0 {
-            let (x, y) = (x0 + rx.floor(), y0 + ry.floor());
-            c.rect(r, x - 1.0, y - 1.0, 4.0, 4.0, WAYPOINT_RED);
-            c.rect(r, x, y, 2.0, 2.0, WAYPOINT_AMBER);
+        if rx >= 4.0 && ry >= 4.0 && rx < dim - 4.0 && ry < dim - 4.0 {
+            radar_diamond(c, r, x0 + rx.floor(), y0 + ry.floor());
         }
     }
 
@@ -1135,6 +1290,141 @@ mod tests {
             let a = edge_arrow(view, me, to, 20.0).unwrap();
             assert!((19.99..=780.01).contains(&a.x), "{a:?}");
             assert!((19.99..=580.01).contains(&a.y), "{a:?}");
+        }
+    }
+
+    /// The LVZ arrow north (dare-zone tools/tutorial-lvz/arrows.js, 40x40).
+    const LVZ_NORTH: [&str; 40] = [
+        "........................................",
+        "........................................",
+        "........................................",
+        "........................................",
+        "...................##...................",
+        "..................####..................",
+        "..................####..................",
+        ".................##+o##.................",
+        ".................##+o##.................",
+        "................##++oo##................",
+        "................##++oo##................",
+        "...............##+++ooo##...............",
+        "...............##++o-oo##...............",
+        "..............###++o-oo###..............",
+        "..............##++oo--oo##..............",
+        ".............###++oo--oo###.............",
+        ".............##++ooo---oo##.............",
+        ".............##++orrrr-oo##.............",
+        "............##++oorrrr--oo##............",
+        "............##++oorrrr--oo##............",
+        "...........##+++oorrrr--ooo##...........",
+        "...........##++ooooo-----oo##...........",
+        "..........##+++ooooo-----ooo##..........",
+        "..........##++oooooo------oo##..........",
+        ".........###++oooo==------oo###.........",
+        ".........##++ooo====-------oo##.........",
+        "........###++======##------oo###........",
+        "........##++====########----oo##........",
+        ".......###+==######..######--o###.......",
+        ".......##+######........######o##.......",
+        ".......######..............######.......",
+        "........###..................###........",
+        "........................................",
+        "........................................",
+        "........................................",
+        "........................................",
+        "........................................",
+        "........................................",
+        "........................................",
+        "........................................",
+    ];
+    /// The LVZ arrow north-east (dare-zone tools/tutorial-lvz/arrows.js, 40x40).
+    const LVZ_NORTH_EAST: [&str; 40] = [
+        "........................................",
+        "........................................",
+        "........................................",
+        "........................................",
+        "........................................",
+        "........................................",
+        "........................................",
+        "........................................",
+        "............................###.........",
+        "..........................######........",
+        ".......................######+##........",
+        "....................######+++###........",
+        "..................#####+++++-##.........",
+        "...............######+++++o--##.........",
+        "............######++++++oo--##..........",
+        "..........#####++++++oooo---##..........",
+        ".......######+++++oooooo----##..........",
+        "....######++++++ooorrro----##...........",
+        "...####++++++oooooorrrr----##...........",
+        "...###----ooooooooorrrr---###...........",
+        "....####----ooooooorrrr---##............",
+        ".....#####-----ooo--------##............",
+        ".......#####-------------##.............",
+        ".........#####--oo-------##.............",
+        "............####oo-------##.............",
+        "..............##ooo-----##..............",
+        "...............##oo-----##..............",
+        "...............##oo----###..............",
+        "................##oo---##...............",
+        "................##oo---##...............",
+        "................###oo-##................",
+        ".................##oo-##................",
+        ".................###o-##................",
+        "..................##o##.................",
+        "..................#####.................",
+        "...................####.................",
+        "....................##..................",
+        "........................................",
+        "........................................",
+        "........................................",
+    ];
+
+    /// The arrow as drawn here, in the snapshots' letters.
+    fn arrow_rows(angle: f64) -> Vec<String> {
+        let edges = arrow_edges(&ARROWHEAD);
+        (-ARROW_HALF..ARROW_HALF)
+            .map(|row| {
+                (-ARROW_HALF..ARROW_HALF)
+                    .map(|col| {
+                        match arrow_ink(&edges, angle, f64::from(col) + 0.5, f64::from(row) + 0.5) {
+                            None => '.',
+                            Some(Ink::Body) => 'o',
+                            Some(Ink::Light) => '+',
+                            Some(Ink::Shade) => '-',
+                            Some(Ink::Deep) => '=',
+                            Some(Ink::Line) => '#',
+                            Some(Ink::Red) => 'r',
+                        }
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_waypoint_arrowhead_is_the_lvz_arrows_pixels() {
+        // The angles as the LVZ's builder works them out (atan2 of the direction).
+        let (north, north_east) = ((-1.0f64).atan2(0.0), (-1.0f64).atan2(1.0));
+        for (angle, lvz) in [(north, LVZ_NORTH), (north_east, LVZ_NORTH_EAST)] {
+            let ours = arrow_rows(angle);
+            let differ = ours
+                .iter()
+                .zip(lvz)
+                .flat_map(|(a, b)| a.chars().zip(b.chars()))
+                .filter(|(a, b)| a != b)
+                .count();
+            assert_eq!(differ, 0, "angle {angle}:\n{}", ours.join("\n"));
+        }
+        // It is the outline that meets space, and nothing reaches the square's edge.
+        for i in 0..32 {
+            let rows = arrow_rows(f64::from(i) / 32.0 * std::f64::consts::TAU);
+            let (first, last) = (rows.first().unwrap(), rows.last().unwrap());
+            assert!(first.chars().chain(last.chars()).all(|c| c == '.'), "{i}");
+            assert!(
+                rows.iter().all(|r| r.starts_with('.') && r.ends_with('.')),
+                "{i}"
+            );
         }
     }
 
