@@ -15,6 +15,7 @@ assert.ok(block.includes("tellZoneTrainingDone") && block.includes("trainingTold
 function page(marked) {
   const store = new Map(marked ? [["dare.tutorial.unrecorded", "1"]] : []);
   const sent = [];
+  const ticks = [];
   const context = {
     TUTORIAL_UNRECORDED_KEY: "dare.tutorial.unrecorded",
     localStorage: {
@@ -23,13 +24,15 @@ function page(marked) {
     },
     game: { tutorial_command: (line) => sent.push(line) },
     console,
+    setInterval: (fn) => { ticks.push(fn); return ticks.length; },
+    clearInterval: () => { ticks.length = 0; },
   };
   vm.createContext(context);
   vm.runInContext(
     `${block}; this.tell = tellZoneTrainingDone; this.reached = trainingToldToZone;`,
     context,
   );
-  return { store, sent, tell: context.tell, reached: context.reached };
+  return { ticks, store, sent, tell: context.tell, reached: context.reached };
 }
 
 test("a failed connection keeps the marker for the next try", () => {
@@ -41,10 +44,18 @@ test("a failed connection keeps the marker for the next try", () => {
   assert.ok(p.store.has("dare.tutorial.unrecorded"));
 });
 
-test("reaching the arena in an online game clears it", () => {
+test("it is sent again while the pilot stays, and cleared after the last", () => {
   const p = page(true);
   p.tell("ada");
   p.reached();
+  p.reached(); // a second "playing" starts no second timer
+  assert.equal(p.ticks.length, 1);
+  const tick = p.ticks[0];
+  for (let i = 0; i < 7; i++) tick();
+  assert.equal(p.sent.length, 8, "queued once, resent seven times");
+  assert.ok(p.store.has("dare.tutorial.unrecorded"), "still held while it may be dropped");
+  tick();
+  assert.equal(p.sent.length, 9);
   assert.ok(!p.store.has("dare.tutorial.unrecorded"));
 });
 
