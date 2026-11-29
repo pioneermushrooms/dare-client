@@ -2278,6 +2278,7 @@ dependencies = [
  "js-sys",
  "log",
  "oss-assets",
+ "oss-brain",
  "oss-credstore",
  "oss-formats",
  "oss-net",

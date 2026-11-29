@@ -16,6 +16,7 @@ pub mod hud;
 pub mod input;
 pub mod login;
 pub mod lvz;
+pub mod offline_tutorial;
 pub mod online;
 pub mod palette;
 pub mod profile_dialog;
@@ -29,10 +30,7 @@ pub mod start_spots;
 pub mod statbox;
 mod tracking;
 pub mod tutorial;
-// The offline tutorial runs the script with these; until it is wired in, only their tests do.
-#[allow(dead_code)]
 pub mod tutorial_run;
-#[allow(dead_code)]
 pub mod tutorial_script;
 pub mod view;
 pub mod voice;

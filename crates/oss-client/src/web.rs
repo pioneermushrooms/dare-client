@@ -95,8 +95,14 @@ pub(crate) fn tutorial_left_arena() {
     let _ = js_tutorial("");
 }
 
-/// Sends one of the tutorial box's commands to the zone, as if the player typed
-/// it: `?skip`, `?leave`, `?tutorial` or `?go <arena>`, and nothing else.
+/// One of the tutorial box's buttons. Online it goes to the zone as if the
+/// player typed it: `?skip`, `?leave`, `?tutorial` or `?go <arena>` (and
+/// `skip`, `leave`, `again` as those). In the offline training
+/// ([`start_offline_tutorial`]) it is the training's own: `skip` the step,
+/// `again` from the start, and `leave` (Skip tutorial) or `fly` (the end card's
+/// Fly in Foundation), which end the training with the hint `~tut~ end none`
+/// or `~tut~ end list` for the page to connect from; the game itself opens no
+/// connection. Anything else is refused.
 #[wasm_bindgen]
 pub fn tutorial_command(cmd: &str) -> Result<(), JsValue> {
     crate::game::tutorial::queue_command(cmd).map_err(|e| JsValue::from_str(&e))
@@ -380,6 +386,39 @@ pub fn start_dare_in(
         .ok_or_else(|| JsValue::from_str("Dare client options unavailable"))?;
     options.directories.clear();
     apply_browser_settings(&mut options, local.as_deref().unwrap_or(""), settings);
+    STARTED_FROM_PAGE.store(true, std::sync::atomic::Ordering::Relaxed);
+    crate::run(options).map_err(|error| JsValue::from_str(&error))
+}
+
+/// Starts the game in the offline training: the tutorial's script
+/// (`script_json`, the zone's `tutorial/script.json`) played on the training map
+/// (`lvl`, `training.lvl`) with the training arena's settings (`settings_json`,
+/// `settings.json`: `{"Section:Key": number}` from its `arena.conf`), with no
+/// zone. What the mentor box shows comes through `globalThis.foundationTutorial`
+/// as hint lines, as from the zone, and the page's buttons go to
+/// [`tutorial_command`]. `local` is the settings file as this browser last saved
+/// it (empty for the defaults). Leaving from the game's menu goes back to the page.
+#[wasm_bindgen]
+pub fn start_offline_tutorial(
+    script_json: &str,
+    lvl: &[u8],
+    settings_json: &str,
+    local: Option<String>,
+) -> Result<(), JsValue> {
+    if log::set_logger(&LOGGER).is_ok() {
+        log::set_max_level(log::LevelFilter::Info);
+    }
+    std::panic::set_hook(Box::new(|error| log_error(&error.to_string())));
+    let mut options = crate::options(std::iter::empty())
+        .map_err(|error| JsValue::from_str(&error))?
+        .ok_or_else(|| JsValue::from_str("Dare client options unavailable"))?;
+    options.directories.clear();
+    options.mode = crate::app::Mode::Tutorial(Box::new(crate::app::TutorialSource {
+        script: script_json.to_string(),
+        level: lvl.to_vec(),
+        settings: settings_json.to_string(),
+    }));
+    apply_browser_settings(&mut options, local.as_deref().unwrap_or(""), "");
     STARTED_FROM_PAGE.store(true, std::sync::atomic::Ordering::Relaxed);
     crate::run(options).map_err(|error| JsValue::from_str(&error))
 }

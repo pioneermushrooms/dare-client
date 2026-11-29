@@ -59,6 +59,9 @@ Watch a replay:
 Play offline:
   --sandbox [map.lvl]       Fly around a map (default: a built-in arena) with stock
                             settings
+  --tutorial <dir>          Play the tutorial offline, as browser play does, from
+                            the script.json, training.lvl and settings.json in
+                            <dir>; what it would show the page goes to the log
 
 Options:
   --assets-dir <dir>        Graphics/sounds that override the bundled ones
@@ -168,6 +171,7 @@ fn parse_args(
     let mut continuum_dir = None;
     let mut assets_dir = None;
     let mut sandbox = false;
+    let mut tutorial: Option<PathBuf> = None;
     let mut scale = None;
     let mut vsync = false;
     let mut fullscreen = false;
@@ -201,6 +205,7 @@ fn parse_args(
                     map = args.next().map(PathBuf::from);
                 }
             }
+            "--tutorial" => tutorial = Some(PathBuf::from(value("--tutorial")?)),
             "--assets-dir" => assets_dir = Some(PathBuf::from(value("--assets-dir")?)),
             "--server" => server = Some(value("--server")?),
             "--name" => name = Some(name_fits(value("--name")?, "--name")?),
@@ -422,8 +427,8 @@ fn parse_args(
     press.sort_by(|a, b| a.at.total_cmp(&b.at));
     pointer.sort_by(|a, b| a.at.total_cmp(&b.at));
     if let Some(path) = replay {
-        if sandbox || server.is_some() {
-            return Err("--replay can't be combined with --sandbox or --server".into());
+        if sandbox || server.is_some() || tutorial.is_some() {
+            return Err("--replay can't be combined with --sandbox, --server or --tutorial".into());
         }
         return Ok(Some(app::Options {
             mode: app::Mode::Replay(path),
@@ -467,7 +472,14 @@ fn parse_args(
         }));
     }
     let mut form_plays_itself = false;
+    if tutorial.is_some() && (sandbox || server.is_some()) {
+        return Err("--tutorial can't be combined with --sandbox or --server".into());
+    }
     let mode = match (sandbox, server) {
+        (false, None) if tutorial.is_some() => {
+            let dir = tutorial.unwrap_or_default();
+            app::Mode::Tutorial(Box::new(app::TutorialSource::read_dir(&dir)?))
+        }
         (true, Some(_)) => return Err("use either --sandbox or --server, not both".into()),
         (true, None) => {
             let ship = ship.unwrap_or(0);

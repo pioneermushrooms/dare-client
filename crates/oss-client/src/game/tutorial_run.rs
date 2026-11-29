@@ -167,6 +167,8 @@ impl TutorialRun {
         }
     }
 
+    // The zone's model has it; the offline training keeps its own copy.
+    #[allow(dead_code)]
     pub fn script(&self) -> &TutorialScript {
         &self.script
     }
