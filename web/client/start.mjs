@@ -526,16 +526,27 @@ function guestPassword() {
 // The offline training was finished or skipped while signed out (or the site couldn't record it):
 // the next pilot to fly in with an account tells the zone, which records it (?tutorial done).
 const TUTORIAL_UNRECORDED_KEY = "dare.tutorial.unrecorded";
+// (tests/start-unrecorded.test.mjs runs the code between these two markers)
+// unrecorded:begin
+let unrecordedQueued = false;
 function tellZoneTrainingDone(name) {
   if (name === "guest") return; // the guest:done password says it
   try {
     if (!localStorage.getItem(TUTORIAL_UNRECORDED_KEY)) return;
-    game.tutorial_command("?tutorial done"); // sent once the pilot is in the arena
-    localStorage.removeItem(TUTORIAL_UNRECORDED_KEY);
+    game.tutorial_command("?tutorial done"); // the game sends it once the pilot is in the arena
+    unrecordedQueued = true; // the marker stays until then: a failed connection keeps it
   } catch (error) {
     console.warn(`tutorial: ${error?.message ?? error}`);
   }
 }
+// The online game reached the arena, where the queued line is sent: the zone has it now.
+// (Said twice it is harmless: the zone keeps an outcome it already has.)
+function trainingToldToZone() {
+  if (!unrecordedQueued) return;
+  unrecordedQueued = false;
+  try { localStorage.removeItem(TUTORIAL_UNRECORDED_KEY); } catch {}
+}
+// unrecorded:end
 
 // ---- the offline training -----------------------------------------------------------------
 // The page's tutorial (the site's tutorial.js) decides, when Play is pressed, whether this pilot
@@ -671,7 +682,7 @@ function showGame() {
   // The sounds once the pilot is in the arena, so they don't slow the map's download.
   const stage = globalThis.dareLoadingStage;
   globalThis.dareLoadingStage = (step, ...rest) => {
-    if (step === "playing") sounds ??= loadSounds();
+    if (step === "playing") { sounds ??= loadSounds(); trainingToldToZone(); }
     return stage?.(step, ...rest);
   };
   setTimeout(() => { sounds ??= loadSounds(); }, 30000); // (a game that never says)
