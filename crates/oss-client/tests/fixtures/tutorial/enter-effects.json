@@ -1,0 +1,27 @@
+{
+  "name": "enter-effects",
+  "about": "Every effect a step entry can make, in order; a later step clears the objective and waypoint; the objective index counts only steps with one; death changes nothing; Finished, then nothing",
+  "script": {
+    "mentor": "Vex",
+    "spots": {"flag": "5 5", "base": "9 8"},
+    "steps": [
+      {"id": "a", "act": 1, "lines": ["line 0", "line 1"], "reveal": ["Energy"], "grant": ["Gun"], "engineOff": true,
+       "cast": [{"role": "teammate", "seat": "spec", "script": "follow"}], "warpPlayer": "1 2", "objective": "Do {gun}", "waypoint": "base",
+       "point": "Energy", "botSay": {"role": "teammate", "text": "Hey rookie"}, "countdownSeconds": 10, "pauseSeconds": 99, "check": {"kind": "none"}},
+      {"id": "b", "act": 1, "lines": ["line 2"], "check": {"kind": "rotate"}},
+      {"id": "c", "act": 1, "lines": ["line 3"], "objective": "Third", "check": {"kind": "rotate"}}
+    ],
+    "prompts": [{"id": "death", "text": "Got yourself killed?"}]
+  },
+  "start": {"step": 0, "fx": ["RevealPart Energy", "Grant Gun", "EngineOff", "SetCast 1", "Warp 1 2", "ShowObjective 0", "SetWaypoint base 9 8",
+    "PointAt Energy", "Say 1/3 0", "Say 1/3 1", "BotSays teammate", "Countdown 10"]},
+  "events": [
+    {"event": "Died", "step": 0},
+    {"wait": 10, "event": "Tick", "step": 0},
+    {"event": "Skip", "step": 1, "fx": ["EngineOn", "SetCast 0", "ShowObjective none", "SetWaypoint none", "Say 2/3 2"]},
+    {"event": "Skip", "step": 2, "fx": ["EngineOn", "SetCast 0", "ShowObjective 1", "SetWaypoint none", "Say 3/3 3"]},
+    {"event": "Skip", "step": 3, "done": true, "fx": ["Finished"]},
+    {"wait": 500, "event": "Tick", "step": 3, "done": true},
+    {"event": "Skip", "step": 3, "done": true}
+  ]
+}

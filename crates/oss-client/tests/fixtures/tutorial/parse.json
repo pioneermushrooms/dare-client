@@ -1,0 +1,1013 @@
+{
+ "name": "parse",
+ "about": "Scripts the parser must refuse (a FormatException in C#, an Err in Rust) and edge cases it must accept",
+ "rejects": [
+  {
+   "why": "not JSON",
+   "raw": "{\"mentor\": "
+  },
+  {
+   "why": "root not an object",
+   "script": []
+  },
+  {
+   "why": "no mentor",
+   "script": {
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "why": "no steps array",
+   "script": {
+    "mentor": "Vex"
+   }
+  },
+  {
+   "why": "step without id",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "why": "step act not a number",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": "1",
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "why": "duplicate step id",
+   "script": {
+    "mentor": "Vex",
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      }
+     },
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "why": "no lines",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [],
+      "check": {
+       "kind": "none"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "why": "line not plain ASCII",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "caf\u00e9"
+      ],
+      "check": {
+       "kind": "none"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "why": "line blank",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "   "
+      ],
+      "check": {
+       "kind": "none"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "why": "missing check",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "why": "unknown check kind",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "dance"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "why": "numeric check kind",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "1"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "why": "weapon check without a known weapon",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "weapon",
+       "weapon": "laser"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "why": "kills check without count",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "kills"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "why": "energybelow count 0",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "energybelow",
+       "count": 0
+      }
+     }
+    ]
+   }
+  },
+  {
+   "why": "energybelow count 100",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "energybelow",
+       "count": 100
+      }
+     }
+    ]
+   }
+  },
+  {
+   "why": "reach without radius",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "reach",
+       "spot": "home"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "why": "reach spot that is not a spot",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "reach",
+       "spot": "nowhere",
+       "radius": 3
+      }
+     }
+    ]
+   }
+  },
+  {
+   "why": "flaghome without spot",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "flaghome",
+       "x": 5,
+       "y": 5,
+       "radius": 3
+      }
+     }
+    ]
+   }
+  },
+  {
+   "why": "check number not an integer",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "kills",
+       "count": 1.5
+      }
+     }
+    ]
+   }
+  },
+  {
+   "why": "pauseSeconds not a number",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      },
+      "pauseSeconds": "4"
+     }
+    ]
+   }
+  },
+  {
+   "why": "unknown reveal",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      },
+      "reveal": [
+       "Minimap"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "why": "reveal not text",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      },
+      "reveal": [
+       1
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "why": "unknown point",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      },
+      "point": "Minimap"
+     }
+    ]
+   }
+  },
+  {
+   "why": "empty grant",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      },
+      "grant": [
+       " "
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "why": "waypoint that is not a spot",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      },
+      "waypoint": "nowhere"
+     }
+    ]
+   }
+  },
+  {
+   "why": "warpPlayer out of range",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      },
+      "warpPlayer": "1024 5"
+     }
+    ]
+   }
+  },
+  {
+   "why": "warpPlayer one number",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      },
+      "warpPlayer": "5"
+     }
+    ]
+   }
+  },
+  {
+   "why": "warpOnSkip signed",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      },
+      "warpOnSkip": "+5 5"
+     }
+    ]
+   }
+  },
+  {
+   "why": "unknown cast role",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      },
+      "cast": [
+       {
+        "role": "boss",
+        "seat": "in",
+        "script": "x"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "why": "unknown cast seat",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      },
+      "cast": [
+       {
+        "role": "swarm",
+        "seat": "out",
+        "script": "x"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "why": "cast without script",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      },
+      "leanCast": [
+       {
+        "role": "swarm",
+        "seat": "in"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "why": "botSay without text",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      },
+      "botSay": {
+       "role": "teammate"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "why": "botSay unknown role",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      },
+      "botSay": {
+       "role": "boss",
+       "text": "hi"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "why": "countdownSeconds negative",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      },
+      "countdownSeconds": -1
+     }
+    ]
+   }
+  },
+  {
+   "why": "objective not plain ASCII",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      },
+      "objective": "\u2192 go"
+     }
+    ]
+   }
+  },
+  {
+   "why": "bad spot",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 x"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "why": "continuumKeys value not text",
+   "script": {
+    "mentor": "Vex",
+    "continuumKeys": {
+     "gun": 1
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "why": "prompt without text",
+   "script": {
+    "mentor": "Vex",
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      }
+     }
+    ],
+    "prompts": [
+     {
+      "id": "p"
+     }
+    ]
+   }
+  },
+  {
+   "why": "duplicate prompt id",
+   "script": {
+    "mentor": "Vex",
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      }
+     }
+    ],
+    "prompts": [
+     {
+      "id": "p",
+      "text": "a"
+     },
+     {
+      "id": "p",
+      "text": "b"
+     }
+    ]
+   }
+  }
+ ],
+ "accepts": [
+  {
+   "why": "check kind in any case, reveal and point in any case",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "KillAll"
+      },
+      "reveal": [
+       "statbox",
+       "RADAR"
+      ],
+      "point": "items"
+     }
+    ]
+   }
+  },
+  {
+   "why": "spots with leading zeros, unknown fields ignored",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "0005 0012"
+    },
+    "future": 1,
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "flaghome",
+       "spot": "home",
+       "radius": 2,
+       "note": "n"
+      },
+      "waypoint": "home",
+      "extra": {
+       "x": 1
+      }
+     }
+    ]
+   }
+  },
+  {
+   "why": "engineOff not true is off; reveal not an array is none; empty continuum key",
+   "script": {
+    "mentor": "Vex",
+    "spots": {
+     "home": "5 5"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      },
+      "engineOff": "yes",
+      "reveal": "Radar"
+     }
+    ]
+   }
+  },
+  {
+   "why": "weapon checks for every weapon",
+   "script": {
+    "mentor": "Vex",
+    "continuumKeys": {
+     "gun": ""
+    },
+    "steps": [
+     {
+      "id": "bullet",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "weapon",
+       "weapon": "bullet"
+      }
+     },
+     {
+      "id": "bomb",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "weapon",
+       "weapon": "bomb"
+      }
+     },
+     {
+      "id": "mine",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "weapon",
+       "weapon": "mine"
+      }
+     },
+     {
+      "id": "repel",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "weapon",
+       "weapon": "repel"
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

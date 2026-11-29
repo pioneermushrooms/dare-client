@@ -1,0 +1,38 @@
+{
+  "name": "event-checks-and-death",
+  "about": "SafeZone, Green, PublicChat, ShipChange, Flag and BallGoal each move on at their own event only; dying never rewinds or moves a step",
+  "script": {
+    "mentor": "Vex",
+    "steps": [
+      {"id": "safe", "act": 1, "lines": ["line 0"], "check": {"kind": "safezone"}},
+      {"id": "green", "act": 1, "lines": ["line 1"], "check": {"kind": "green"}},
+      {"id": "chat", "act": 1, "lines": ["line 2"], "check": {"kind": "publicchat"}},
+      {"id": "ship", "act": 1, "lines": ["line 3"], "check": {"kind": "shipchange"}},
+      {"id": "flag", "act": 1, "lines": ["line 4"], "check": {"kind": "flag"}},
+      {"id": "ball", "act": 1, "lines": ["line 5"], "check": {"kind": "ballgoal"}},
+      {"id": "n", "act": 1, "lines": ["line 6"], "check": {"kind": "rotate"}}
+    ]
+  },
+  "start": {"step": 0, "fx": ["EngineOn", "SetCast 0", "ShowObjective none", "SetWaypoint none", "Say 1/7 0"]},
+  "events": [
+    {"event": "PickedGreen", "step": 0}, {"event": "SaidPublic", "step": 0}, {"event": "ChangedShip 3", "step": 0}, {"event": "GotFlag", "step": 0},
+    {"event": "ScoredGoal", "step": 0}, {"event": "Died", "step": 0}, {"event": "Tick", "step": 0},
+    {"event": "EnteredSafe", "step": 1, "fx": ["EngineOn", "SetCast 0", "ShowObjective none", "SetWaypoint none", "Say 2/7 1"]},
+    {"event": "EnteredSafe", "step": 1}, {"event": "SaidPublic", "step": 1}, {"event": "ChangedShip 3", "step": 1}, {"event": "GotFlag", "step": 1},
+    {"event": "ScoredGoal", "step": 1}, {"event": "Died", "step": 1},
+    {"event": "PickedGreen", "step": 2, "fx": ["EngineOn", "SetCast 0", "ShowObjective none", "SetWaypoint none", "Say 3/7 2"]},
+    {"event": "EnteredSafe", "step": 2}, {"event": "PickedGreen", "step": 2}, {"event": "ChangedShip 3", "step": 2}, {"event": "GotFlag", "step": 2},
+    {"event": "ScoredGoal", "step": 2}, {"event": "Died", "step": 2},
+    {"event": "SaidPublic", "step": 3, "fx": ["EngineOn", "SetCast 0", "ShowObjective none", "SetWaypoint none", "Say 4/7 3"]},
+    {"event": "EnteredSafe", "step": 3}, {"event": "PickedGreen", "step": 3}, {"event": "SaidPublic", "step": 3}, {"event": "GotFlag", "step": 3},
+    {"event": "ScoredGoal", "step": 3}, {"event": "Died", "step": 3},
+    {"event": "ChangedShip 1", "step": 4, "fx": ["EngineOn", "SetCast 0", "ShowObjective none", "SetWaypoint none", "Say 5/7 4"]},
+    {"event": "EnteredSafe", "step": 4}, {"event": "PickedGreen", "step": 4}, {"event": "SaidPublic", "step": 4}, {"event": "ChangedShip 3", "step": 4},
+    {"event": "LostFlag", "step": 4}, {"event": "FlagOnMap 10 10", "step": 4}, {"event": "ScoredGoal", "step": 4}, {"event": "Died", "step": 4},
+    {"event": "GotFlag", "step": 5, "fx": ["EngineOn", "SetCast 0", "ShowObjective none", "SetWaypoint none", "Say 6/7 5"]},
+    {"event": "EnteredSafe", "step": 5}, {"event": "PickedGreen", "step": 5}, {"event": "SaidPublic", "step": 5}, {"event": "ChangedShip 3", "step": 5},
+    {"event": "GotFlag", "step": 5}, {"event": "Died", "step": 5},
+    {"event": "ScoredGoal", "step": 6, "fx": ["EngineOn", "SetCast 0", "ShowObjective none", "SetWaypoint none", "Say 7/7 6"]},
+    {"event": "Died", "step": 6}
+  ]
+}
