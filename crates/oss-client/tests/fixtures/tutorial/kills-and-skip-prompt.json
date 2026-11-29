@@ -1,0 +1,32 @@
+{
+  "name": "kills-and-skip-prompt",
+  "about": "Kills counts kills of any role, or moves on at orAfterSeconds on a Tick; the skip prompt shows 60s into a step, then every 60s (once however late the Tick), restarting each step",
+  "script": {
+    "mentor": "Vex",
+    "steps": [
+      {"id": "k1", "act": 1, "lines": ["line 0"], "check": {"kind": "kills", "count": 2, "orAfterSeconds": 20}},
+      {"id": "k2", "act": 1, "lines": ["line 1"], "check": {"kind": "kills", "count": 3}},
+      {"id": "k3", "act": 1, "lines": ["line 2"], "check": {"kind": "kills", "count": 1}},
+      {"id": "n", "act": 1, "lines": ["line 3"], "check": {"kind": "rotate"}}
+    ]
+  },
+  "start": {"step": 0, "fx": ["EngineOn", "SetCast 0", "ShowObjective none", "SetWaypoint none", "Say 1/4 0"]},
+  "events": [
+    {"event": "Killed swarm", "step": 0},
+    {"wait": 19, "event": "Tick", "step": 0},
+    {"wait": 2, "event": "Tick", "step": 1, "fx": ["EngineOn", "SetCast 0", "ShowObjective none", "SetWaypoint none", "Say 2/4 1"]},
+    {"event": "Killed swarm", "step": 1},
+    {"event": "Killed target", "step": 1},
+    {"event": "Killed teammate", "step": 2, "fx": ["EngineOn", "SetCast 0", "ShowObjective none", "SetWaypoint none", "Say 3/4 2"]},
+    {"wait": 59, "event": "Tick", "step": 2},
+    {"wait": 1, "event": "Tick", "step": 2, "fx": ["ShowSkipPrompt"]},
+    {"wait": 30, "event": "Tick", "step": 2},
+    {"wait": 30, "event": "Tick", "step": 2, "fx": ["ShowSkipPrompt"]},
+    {"wait": 150, "event": "Tick", "step": 2, "fx": ["ShowSkipPrompt"]},
+    {"wait": 29, "event": "Tick", "step": 2},
+    {"wait": 1, "event": "Tick", "step": 2, "fx": ["ShowSkipPrompt"]},
+    {"wait": 50, "event": "Killed swarm 0", "step": 3, "fx": ["EngineOn", "SetCast 0", "ShowObjective none", "SetWaypoint none", "Say 4/4 3"]},
+    {"wait": 59.5, "event": "Tick", "step": 3},
+    {"wait": 0.5, "event": "Tick", "step": 3, "fx": ["ShowSkipPrompt"]}
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "name": "shipped-lean-skip",
+  "about": "The shipped script with lean casts, started at act 2: Skip on the mission warps (WarpOnSkip) before the ambush; lean casts are one bot and the KillAll needs one kill; Skip moves every later step on to the end",
+  "script": "shipped",
+  "lean": true,
+  "startStep": 6,
+  "start": {"step": 6, "fx": ["EngineOn", "SetCast 0", "ShowObjective 4", "SetWaypoint flag 450 440", "Say 7/20 9", "Say 7/20 10"]},
+  "events": [
+    {"event": "Skip", "step": 7, "fx": ["Warp 450 455", "RevealPart Radar", "EngineOff", "SetCast 1", "ShowObjective 5", "SetWaypoint none", "PointAt Radar", "Say 8/20 11", "Say 8/20 12"]},
+    {"event": "Skip", "step": 8, "fx": ["RevealPart Items", "Grant Shield", "Grant Repel", "EngineOff", "SetCast 1", "ShowObjective none", "SetWaypoint none", "PointAt Items", "Say 9/20 13", "Say 9/20 14"]},
+    {"event": "Skip", "step": 9, "fx": ["EngineOff", "SetCast 1", "ShowObjective 6", "SetWaypoint none", "Say 10/20 15"]},
+    {"event": "Skip", "step": 10, "fx": ["EngineOff", "SetCast 1", "ShowObjective 7", "SetWaypoint none", "Say 11/20 16"]},
+    {"event": "Skip", "step": 11, "fx": ["Grant Super", "EngineOff", "SetCast 1", "ShowObjective 8", "SetWaypoint none", "Say 12/20 17"]},
+    {"event": "Tick", "step": 11},
+    {"event": "Killed swarm 0", "step": 12, "fx": ["EngineOn", "Revoke Repel 1", "SetCast 0", "ShowObjective 9", "SetWaypoint flag 450 440", "Say 13/20 18", "Say 13/20 19"]},
+    {"event": "Skip", "step": 13, "fx": ["RevealPart StatBox", "EngineOn", "SetCast 0", "ShowObjective none", "SetWaypoint none", "PointAt StatBox", "Say 14/20 20"]},
+    {"event": "Skip", "step": 14, "fx": ["EngineOn", "SetCast 0", "ShowObjective 10", "SetWaypoint safe 570 450", "Say 15/20 21"]},
+    {"event": "Skip", "step": 15, "fx": ["EngineOn", "SetCast 0", "ShowObjective 11", "SetWaypoint none", "Say 16/20 22", "Say 16/20 23"]},
+    {"event": "Skip", "step": 16, "fx": ["RevealPart Chat", "EngineOn", "SetCast 1", "ShowObjective 12", "SetWaypoint none", "Say 17/20 24", "Say 17/20 25", "BotSays teammate"]},
+    {"event": "Skip", "step": 17, "fx": ["EngineOn", "SetCast 0", "ShowObjective 13", "SetWaypoint none", "Say 18/20 26", "Say 18/20 27"]},
+    {"event": "Skip", "step": 18, "fx": ["EngineOn", "SetCast 0", "ShowObjective 14", "SetWaypoint ball 560 585", "Say 19/20 28"]},
+    {"event": "Skip", "step": 19, "fx": ["EngineOn", "SetCast 0", "ShowObjective 15", "SetWaypoint none", "Say 20/20 29", "Say 20/20 30", "Say 20/20 31", "Countdown 10"]},
+    {"event": "Skip", "step": 20, "done": true, "fx": ["Finished"]}
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "name": "energy-below",
+  "about": "EnergyBelow: under the percent of max (exactly at it is not under; an unknown max never counts), or orAfterSeconds on a Tick; with no timer, 20s with no energy reading moves on, but once readings come it waits for the energy",
+  "script": {
+    "mentor": "Vex",
+    "steps": [
+      {"id": "e1", "act": 2, "lines": ["line 0"], "check": {"kind": "energybelow", "count": 30, "orAfterSeconds": 25}},
+      {"id": "e2", "act": 2, "lines": ["line 1"], "check": {"kind": "energybelow", "count": 30, "orAfterSeconds": 25}},
+      {"id": "e3", "act": 2, "lines": ["line 2"], "check": {"kind": "energybelow", "count": 30}},
+      {"id": "e4", "act": 2, "lines": ["line 3"], "check": {"kind": "energybelow", "count": 30}},
+      {"id": "n", "act": 2, "lines": ["line 4"], "check": {"kind": "rotate"}}
+    ]
+  },
+  "start": {"step": 0, "fx": ["EngineOn", "SetCast 0", "ShowObjective none", "SetWaypoint none", "Say 1/5 0"]},
+  "events": [
+    {"event": "EnergyRead 1200 1200", "step": 0},
+    {"event": "EnergyRead 360 1200", "step": 0},
+    {"event": "EnergyRead 0 0", "step": 0},
+    {"event": "Moved 1 1", "step": 0}, {"event": "Fired bullet", "step": 0}, {"event": "Killed swarm", "step": 0},
+    {"event": "EnergyRead 359 1200", "step": 1, "fx": ["EngineOn", "SetCast 0", "ShowObjective none", "SetWaypoint none", "Say 2/5 1"]},
+    {"event": "EnergyRead 1000 1200", "step": 1},
+    {"wait": 24, "event": "Tick", "step": 1},
+    {"wait": 1, "event": "Tick", "step": 2, "fx": ["EngineOn", "SetCast 0", "ShowObjective none", "SetWaypoint none", "Say 3/5 2"]},
+    {"wait": 19, "event": "Tick", "step": 2},
+    {"wait": 1, "event": "Tick", "step": 3, "fx": ["EngineOn", "SetCast 0", "ShowObjective none", "SetWaypoint none", "Say 4/5 3"]},
+    {"event": "EnergyRead 1000 1200", "step": 3},
+    {"wait": 59, "event": "Tick", "step": 3},
+    {"wait": 1, "event": "Tick", "step": 3, "fx": ["ShowSkipPrompt"]},
+    {"event": "EnergyRead 100 1200", "step": 4, "fx": ["EngineOn", "SetCast 0", "ShowObjective none", "SetWaypoint none", "Say 5/5 4"]}
+  ]
+}

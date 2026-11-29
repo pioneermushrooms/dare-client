@@ -29,6 +29,11 @@ pub mod start_spots;
 pub mod statbox;
 mod tracking;
 pub mod tutorial;
+// The offline tutorial runs the script with these; until it is wired in, only their tests do.
+#[allow(dead_code)]
+pub mod tutorial_run;
+#[allow(dead_code)]
+pub mod tutorial_script;
 pub mod view;
 pub mod voice;
 mod voice_table;

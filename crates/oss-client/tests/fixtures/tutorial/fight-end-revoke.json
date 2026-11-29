@@ -1,0 +1,24 @@
+{
+  "name": "fight-end-revoke",
+  "about": "The first engines-on step after engine-off steps of the same act ends the fight: EngineOn, then a Revoke of the act's counted items (Repel, grouped any case, first spelling), no warp; an act change does not",
+  "script": {
+    "mentor": "Vex",
+    "steps": [
+      {"id": "a", "act": 2, "lines": ["line 0"], "check": {"kind": "rotate"}},
+      {"id": "fight", "act": 2, "lines": ["line 1"], "engineOff": true, "grant": ["Shield", "Repel"], "check": {"kind": "rotate"}},
+      {"id": "more", "act": 2, "lines": ["line 2"], "engineOff": true, "grant": ["Super", "repel"], "check": {"kind": "rotate"}},
+      {"id": "flag", "act": 2, "lines": ["line 3"], "check": {"kind": "rotate"}},
+      {"id": "off", "act": 2, "lines": ["line 4"], "engineOff": true, "grant": ["Repel"], "check": {"kind": "rotate"}},
+      {"id": "next", "act": 3, "lines": ["line 5"], "check": {"kind": "rotate"}}
+    ]
+  },
+  "start": {"step": 0, "fx": ["EngineOn", "SetCast 0", "ShowObjective none", "SetWaypoint none", "Say 1/6 0"]},
+  "events": [
+    {"event": "Skip", "step": 1, "fx": ["Grant Shield", "Grant Repel", "EngineOff", "SetCast 0", "ShowObjective none", "SetWaypoint none", "Say 2/6 1"]},
+    {"event": "Skip", "step": 2, "fx": ["Grant Super", "Grant repel", "EngineOff", "SetCast 0", "ShowObjective none", "SetWaypoint none", "Say 3/6 2"]},
+    {"event": "Skip", "step": 3, "fx": ["EngineOn", "Revoke Repel 2", "SetCast 0", "ShowObjective none", "SetWaypoint none", "Say 4/6 3"]},
+    {"event": "Skip", "step": 4, "fx": ["Grant Repel", "EngineOff", "SetCast 0", "ShowObjective none", "SetWaypoint none", "Say 5/6 4"]},
+    {"event": "Skip", "step": 5, "fx": ["EngineOn", "SetCast 0", "ShowObjective none", "SetWaypoint none", "Say 6/6 5"]},
+    {"event": "Skip", "step": 6, "done": true, "fx": ["Finished"]}
+  ]
+}

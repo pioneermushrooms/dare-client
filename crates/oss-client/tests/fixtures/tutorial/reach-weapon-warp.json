@@ -1,0 +1,27 @@
+{
+  "name": "reach-weapon-warp",
+  "about": "Reach within a Euclidean tile radius of a named spot; Weapon only for its own weapon, any case; WarpOnSkip warps first on Skip, never when the step is done",
+  "script": {
+    "mentor": "Vex",
+    "spots": {"beacon": "100 100"},
+    "steps": [
+      {"id": "r", "act": 1, "lines": ["line 0"], "waypoint": "beacon", "check": {"kind": "reach", "spot": "beacon", "radius": 5}},
+      {"id": "w", "act": 1, "lines": ["line 1"], "warpOnSkip": "450 455", "check": {"kind": "weapon", "weapon": "bomb"}},
+      {"id": "w2", "act": 1, "lines": ["line 2"], "warpOnSkip": "10 20", "check": {"kind": "weapon", "weapon": "mine"}},
+      {"id": "xy", "act": 1, "lines": ["line 3"], "check": {"kind": "reach", "x": 200, "y": 300, "radius": 1}}
+    ]
+  },
+  "start": {"step": 0, "fx": ["EngineOn", "SetCast 0", "ShowObjective none", "SetWaypoint beacon 100 100", "Say 1/4 0"]},
+  "events": [
+    {"event": "Moved 106 100", "step": 0},
+    {"event": "Moved 104 104", "step": 0},
+    {"event": "Moved 103 103", "step": 1, "fx": ["EngineOn", "SetCast 0", "ShowObjective none", "SetWaypoint none", "Say 2/4 1"]},
+    {"event": "Fired bullet", "step": 1},
+    {"event": "Fired repel", "step": 1},
+    {"event": "Fired BOMB", "step": 2, "fx": ["EngineOn", "SetCast 0", "ShowObjective none", "SetWaypoint none", "Say 3/4 2"]},
+    {"event": "Fired bomb", "step": 2},
+    {"event": "Skip", "step": 3, "fx": ["Warp 10 20", "EngineOn", "SetCast 0", "ShowObjective none", "SetWaypoint none", "Say 4/4 3"]},
+    {"event": "Moved 201 301", "step": 3},
+    {"event": "Moved 200 301", "step": 4, "done": true, "fx": ["Finished"]}
+  ]
+}
