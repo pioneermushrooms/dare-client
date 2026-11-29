@@ -258,6 +258,8 @@ pub struct Sandbox {
     /// The map tile the zone's tutorial wants the player to fly to, if any: an
     /// arrow at the screen's edge points at it, and the radar marks it.
     pub(super) waypoint: Option<(u16, u16)>,
+    /// The prize message shown in the middle of the screen (not in chat).
+    pub(super) notice: hud::Notice,
 }
 
 /// Sounds the game uses, loaded up front.
@@ -533,6 +535,7 @@ impl Sandbox {
             scripted: Vec::new(),
             reveals: Vec::new(),
             waypoint: None,
+            notice: hud::Notice::default(),
         };
         if s.me().is_alive() {
             s.spawn_warp_effect();
@@ -2834,12 +2837,8 @@ impl Sandbox {
                 Event::PrizeTaken { ship, prize } if *ship == me => {
                     self.sound("prize", 0.8, None);
                     if let Some(p) = Prize::from_id(prize.unsigned_abs().min(255) as u8) {
-                        let c = if *prize < 0 {
-                            color::YELLOW
-                        } else {
-                            color::GREEN
-                        };
-                        self.message(p.message(*prize < 0), c);
+                        let bad = *prize < 0;
+                        hud::prize_message(&mut self.notice, p.message(bad), bad, self.clock);
                         if p == Prize::Warp && *prize > 0 {
                             self.spawn_warp_effect();
                         }
@@ -2946,7 +2945,6 @@ impl Sandbox {
             &self.radar_line,
         );
         view::draw_world(self, &c, &ui, r, alpha);
-        hud::draw_waypoint(self, &c, &ui, r);
         hud::draw(self, &ui, r);
         let (clock, refs) = (self.clock, self.screen_refs);
         self.lvz.draw(layer::AFTER_GAUGES, &c, &ui, r, clock, &refs);
@@ -2954,6 +2952,9 @@ impl Sandbox {
         self.draw_log(&ui, r);
         self.lvz.draw(layer::AFTER_CHAT, &c, &ui, r, clock, &refs);
         self.lvz.draw(layer::TOP_MOST, &c, &ui, r, clock, &refs);
+        // Over the zone's LVZ, so nothing covers the tutorial's guidance.
+        hud::draw_waypoint(self, &c, &ui, r);
+        hud::draw_notice(self, &ui, r);
         // Over the covers the tutorial has just taken off.
         hud::draw_reveals(self, &ui, r);
         self.draw_arena_list(&ui, r);
