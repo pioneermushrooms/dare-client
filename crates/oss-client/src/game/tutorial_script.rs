@@ -194,6 +194,8 @@ pub struct TutorialStep {
     /// Where the player is warped when they skip the step.
     pub warp_on_skip: Option<TileSpot>,
     pub bot_say: Option<BotLine>,
+    /// What a cast bot says when the player completes the step (not when it is skipped).
+    pub bot_reply: Option<BotLine>,
     /// A countdown shown as the step starts; 0 for none.
     pub countdown_seconds: i32,
 }
@@ -427,7 +429,8 @@ fn parse_step(
         None => None,
     };
     let warp_on_skip = spot(o, "warpOnSkip", &id)?;
-    let bot_say = parse_bot_say(o, &id)?;
+    let bot_say = parse_bot_say(o, &id, "botSay")?;
+    let bot_reply = parse_bot_say(o, &id, "botReply")?;
     Ok(TutorialStep {
         id,
         act,
@@ -445,6 +448,7 @@ fn parse_step(
         point,
         warp_on_skip,
         bot_say,
+        bot_reply,
         countdown_seconds,
     })
 }
@@ -533,8 +537,8 @@ fn parse_cast(s: &Map<String, Value>, name: &str, id: &str) -> Parsed<Vec<CastLi
     Ok(list)
 }
 
-fn parse_bot_say(s: &Map<String, Value>, id: &str) -> Parsed<Option<BotLine>> {
-    let Some(b) = s.get("botSay") else {
+fn parse_bot_say(s: &Map<String, Value>, id: &str, key: &str) -> Parsed<Option<BotLine>> {
+    let Some(b) = s.get(key) else {
         return Ok(None);
     };
     let field = |n: &str| {
@@ -543,14 +547,14 @@ fn parse_bot_say(s: &Map<String, Value>, id: &str) -> Parsed<Option<BotLine>> {
             .filter(|v| !v.trim().is_empty())
     };
     let (Some(role), Some(_)) = (field("role"), field("text")) else {
-        return Err(bad(id, "botSay needs role and text"));
+        return Err(bad(id, &format!("{key} needs role and text")));
     };
     if !ROLES.contains(&role) {
-        return Err(bad(id, &format!("unknown botSay role '{role}'")));
+        return Err(bad(id, &format!("unknown {key} role '{role}'")));
     }
     Ok(Some(BotLine {
         role: role.to_string(),
-        text: line_text(b.get("text"), id, "botSay text")?,
+        text: line_text(b.get("text"), id, &format!("{key} text"))?,
     }))
 }
 
@@ -724,7 +728,8 @@ mod tests {
         let mission = s.steps.iter().find(|x| x.id == "mission").unwrap();
         assert_eq!(mission.warp_on_skip, Some(TileSpot { x: 450, y: 455 }));
         let chat = s.steps.iter().find(|x| x.id == "chat").unwrap();
-        assert_eq!(chat.bot_say.as_ref().unwrap().role, "teammate");
+        assert!(chat.bot_say.is_none());
+        assert_eq!(chat.bot_reply.as_ref().unwrap().role, "teammate");
         // indexes run on through the prompts
         let lines: Vec<usize> = s.all_lines().map(|l| l.index).collect();
         assert_eq!(lines, (0..lines.len()).collect::<Vec<_>>());
