@@ -1,5 +1,5 @@
 // The "training not yet recorded" marker (start.mjs): kept until an online game has reached the
-// arena, where the queued `?tutorial done` is sent. Run with `node --test web/test/`.
+// arena, where the queued `?tutorial done` is sent. Run with `node --test web/test/start-unrecorded.test.mjs`.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
