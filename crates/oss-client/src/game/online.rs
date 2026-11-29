@@ -41,7 +41,7 @@ pub struct Supplied {
     pub mechanisms: MechanismRegistry,
     /// Which client the session presents itself as. `None` is
     /// [`oss_session::VieClient`], as [`SessionConfig`] defaults to, except on
-    /// the Foundation zone (always, in the browser), where it is
+    /// the Foundation zone (and in a browser page that asks for it), where it is
     /// [`oss_session::KeyedVieClient`]: that zone verifies the keyed executable
     /// checksum.
     pub client: Option<Profile>,
@@ -90,9 +90,10 @@ fn security_mode(
 ///
 /// The Foundation zone runs SubspaceServer, which compares a VIE client's
 /// executable checksum with the keyed value and reports every zero to its
-/// sysops as a mismatch, so on Foundation (always, in the browser) the client
-/// answers with the keyed value. Everywhere else it keeps the 1.34 client's
-/// zero, as the 1998 binary does.
+/// sysops as a mismatch, so on Foundation (and in a browser page that asks for
+/// it, which Foundation's own page does) the client answers with the keyed
+/// value. Everywhere else it keeps the 1.34 client's zero, as the 1998 binary
+/// does.
 fn default_client(server: &str, browser: bool) -> Profile {
     if browser || is_foundation(server) {
         oss_session::client::vie_keyed()
@@ -104,6 +105,19 @@ fn default_client(server: &str, browser: bool) -> Profile {
 /// How much of a visit the tape keeps until the game says otherwise: five
 /// minutes.
 const DEFAULT_TAPE_MS: u32 = 5 * 60 * 1000;
+
+/// Whether the browser build answers `server` with the keyed checksum, as the
+/// page set it up (see `crate::web::configure_zone`; always, on the Foundation
+/// site's page). The native client decides by the zone alone.
+#[cfg(target_arch = "wasm32")]
+fn browser_keyed(server: &str) -> bool {
+    crate::web::keyed_checksum(server)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn browser_keyed(_server: &str) -> bool {
+    false
+}
 
 /// The zone's news, cached beside its maps under Continuum's name for it.
 const NEWS_FILE: &str = "news.txt";
@@ -333,7 +347,7 @@ impl Online {
             client: supplied
                 .client
                 .clone()
-                .unwrap_or_else(|| default_client(&opts.server, cfg!(target_arch = "wasm32"))),
+                .unwrap_or_else(|| default_client(&opts.server, browser_keyed(&opts.server))),
             redirect_id,
             ..Default::default()
         };

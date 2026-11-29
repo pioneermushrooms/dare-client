@@ -30,14 +30,25 @@ your own overrides them if you point at one.
 | [oss-server](https://github.com/DangerMouseUK/oss-server) | The zone server. Runs an existing ASSS zone directory unchanged | GPL-2.0-or-later |
 | **oss-client** — you are here | The game client, plus `oss-session` and a headless bot | GPL-2.0-or-later |
 
+### This fork
+
+**This repository is dare-client, a fork of DangerMouse's
+[oss-client](https://github.com/DangerMouseUK/oss-client)**, maintained for the SubSpace
+Foundation zone. It adds, among other things, a browser build: the client compiled to
+WebAssembly, drawing with WebGPU and reaching the zone through a small WebTransport gateway.
+Any zone can host it: [web/package/README.md](web/package/README.md) explains how. It builds
+against our fork of the core, [pioneermushrooms/oss-core](https://github.com/pioneermushrooms/oss-core)
+(branch `netcode-precision-dev9`). The licences are unchanged: GPL-2.0-or-later here, MIT for
+the core.
+
 ## Play
 
-`oss-client` uses the shared crates in [oss-core](https://github.com/DangerMouseUK/oss-core)
-as a **sibling checkout**, so clone both:
+This client uses the shared crates in [oss-core](https://github.com/pioneermushrooms/oss-core)
+as a **sibling checkout** named `oss-core`, so clone both side by side:
 
 ```sh
-git clone https://github.com/DangerMouseUK/oss-core
-git clone https://github.com/DangerMouseUK/oss-client
+git clone -b netcode-precision-dev9 https://github.com/pioneermushrooms/oss-core
+git clone https://github.com/pioneermushrooms/dare-client oss-client
 cd oss-client
 cargo run --release
 ```

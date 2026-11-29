@@ -1,3 +1,14 @@
+# Browser client
+
+**To host the browser client for your own zone, see [package/README.md](package/README.md)**:
+`web/package.sh` builds a tarball with the page, the game, the gateway and server examples.
+The page tells the game which zone it plays on with `configure_zone(server, security,
+checksum)` before `start_dare_in`; a page that doesn't (the Foundation site's) plays on
+Foundation. `build-client.sh` writes the exact client and core commits into `build.json` for
+the page to link to.
+
+The rest of this file is the history of the Foundation prototype.
+
 # Foundation browser transport
 
 This prototype includes a fixed-destination WebTransport-to-UDP gateway,
