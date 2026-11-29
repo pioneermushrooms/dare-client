@@ -4,8 +4,12 @@
 
 mod behaviour;
 mod brain;
+mod flight;
 mod nav;
+mod view;
 
 pub use behaviour::Behaviour;
 pub use brain::{Brain, Contact, Leaving, SAFE_TILES, View, direction, lead};
+pub use flight::{DEFAULT_RANGE, Flight, MAX_POINTS};
 pub use nav::{Nav, Route, centre, tile_of};
+pub use view::{per_second, px, view};

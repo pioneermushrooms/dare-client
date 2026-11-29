@@ -207,7 +207,14 @@ pub struct TutorialScript {
     pub steps: Vec<TutorialStep>,
     pub prompts: Vec<TutorialLine>,
     pub spots: BTreeMap<String, TileSpot>,
+    /// The acts' titles (`"acts": {"1": "CONTROLS"}`), shown over the browser
+    /// training's step dots. Optional: each key is an act some step has, each
+    /// title plain ASCII of at most [`MAX_ACT_TITLE`] characters.
+    pub acts: BTreeMap<i32, String>,
 }
+
+/// Longest act title.
+pub const MAX_ACT_TITLE: usize = 24;
 
 /// Why a script was refused, worded as the zone words it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -338,12 +345,14 @@ impl TutorialScript {
             }
         }
 
+        let acts = act_titles(&root, &steps)?;
         Ok(TutorialScript {
             mentor_name,
             continuum_keys,
             steps,
             prompts,
             spots,
+            acts,
         })
     }
 }
@@ -631,6 +640,34 @@ fn line_text(l: Option<&Value>, at: &str, what: &str) -> Parsed<String> {
     }
 }
 
+/// The script's act titles, as the zone reads them.
+fn act_titles(root: &Value, steps: &[TutorialStep]) -> Parsed<BTreeMap<i32, String>> {
+    let mut acts = BTreeMap::new();
+    let Some(a) = root.get("acts") else {
+        return Ok(acts);
+    };
+    let Value::Object(entries) = a else {
+        return Err(bad("acts", "must be an object of act number to title"));
+    };
+    for (name, value) in entries {
+        // digits only, as .NET's int.TryParse with NumberStyles.None takes them
+        let act = (!name.is_empty() && name.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| name.parse::<i32>().ok())
+            .flatten()
+            .filter(|act| steps.iter().any(|s| s.act == *act))
+            .ok_or_else(|| bad("acts", &format!("'{name}' is not an act of the steps")))?;
+        let title = line_text(Some(value), "acts", &format!("act {act}'s title"))?;
+        if title.chars().count() > MAX_ACT_TITLE {
+            return Err(bad(
+                "acts",
+                &format!("act {act}'s title is longer than {MAX_ACT_TITLE} characters"),
+            ));
+        }
+        acts.insert(act, title);
+    }
+    Ok(acts)
+}
+
 /// A value as the zone's message shows it: a string's text, else its JSON.
 fn shown(v: &Value) -> String {
     v.as_str().map_or_else(|| v.to_string(), str::to_string)
@@ -651,6 +688,18 @@ mod tests {
         ))
         .expect("the shipped script fixture");
         TutorialScript::parse(&text).expect("the shipped script parses")
+    }
+
+    #[test]
+    fn tutorial_script_titles_every_act() {
+        let s = shipped();
+        let acts: Vec<i32> = s.acts.keys().copied().collect();
+        let mut stepped: Vec<i32> = s.steps.iter().map(|x| x.act).collect();
+        stepped.dedup();
+        assert_eq!(acts, stepped);
+        assert_eq!(s.acts[&1], "CONTROLS");
+        assert_eq!(s.acts[&2], "THE AMBUSH");
+        assert_eq!(s.acts[&3], "OBJECTIVES");
     }
 
     #[test]
