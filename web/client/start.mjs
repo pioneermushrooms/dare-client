@@ -539,12 +539,24 @@ function tellZoneTrainingDone(name) {
     console.warn(`tutorial: ${error?.message ?? error}`);
   }
 }
-// The online game reached the arena, where the queued line is sent: the zone has it now.
-// (Said twice it is harmless: the zone keeps an outcome it already has.)
+// The online game reached the arena, where the queued line is sent. The zone can drop a line that
+// arrives while it moves a newcomer to its own tutorial, so the line is sent again every few seconds
+// for half a minute (said twice it is harmless: the zone keeps an outcome it already has) and the
+// marker goes only after that. A pilot who leaves sooner keeps it for the next try.
+const UNRECORDED_RESENDS = 8;
+const UNRECORDED_RESEND_MS = 4000;
+let unrecordedTimer = 0;
 function trainingToldToZone() {
-  if (!unrecordedQueued) return;
-  unrecordedQueued = false;
-  try { localStorage.removeItem(TUTORIAL_UNRECORDED_KEY); } catch {}
+  if (!unrecordedQueued || unrecordedTimer) return;
+  let left = UNRECORDED_RESENDS;
+  unrecordedTimer = setInterval(() => {
+    try { game.tutorial_command("?tutorial done"); } catch {}
+    if (--left > 0) return;
+    clearInterval(unrecordedTimer);
+    unrecordedTimer = 0;
+    unrecordedQueued = false;
+    try { localStorage.removeItem(TUTORIAL_UNRECORDED_KEY); } catch {}
+  }, UNRECORDED_RESEND_MS);
 }
 // unrecorded:end
 
