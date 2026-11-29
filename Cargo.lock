@@ -2247,8 +2247,16 @@ version = "0.1.0-dev9"
 dependencies = [
  "env_logger",
  "log",
+ "oss-brain",
  "oss-proto",
  "oss-session",
+ "oss-sim",
+]
+
+[[package]]
+name = "oss-brain"
+version = "0.1.0-dev9"
+dependencies = [
  "oss-sim",
 ]
 

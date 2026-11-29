@@ -10,7 +10,7 @@ use std::f32::consts::TAU;
 use oss_sim::ShipInput;
 
 use crate::nav::{Nav, Route, centre, tile_of};
-use crate::script::Behaviour;
+use crate::behaviour::Behaviour;
 
 /// Another ship as the bot sees it.
 #[derive(Debug, Clone, Copy)]
