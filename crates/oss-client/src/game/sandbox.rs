@@ -42,6 +42,7 @@ mod arenas;
 mod commands;
 mod help;
 mod menu;
+mod training;
 
 const TICK: Duration = Duration::from_millis(10);
 /// Most sim ticks run per frame before we give up catching up (e.g. after a stall).
@@ -260,6 +261,18 @@ pub struct Sandbox {
     pub(super) waypoint: Option<(u16, u16)>,
     /// The prize message shown in the middle of the screen (not in chat).
     pub(super) notice: hud::Notice,
+    /// The offline training, when this screen is one: no zone, the script's
+    /// cast flown here (see [`training`]).
+    training: Option<Box<super::offline_tutorial::OfflineTutorial>>,
+    /// Offline, the settings packet the training arena's zone would have sent.
+    local_settings: Option<oss_proto::ClientSettings>,
+    /// Where the training's ball goes back to after a goal.
+    ball_spawn: Option<super::tutorial_script::TileSpot>,
+    /// The training's flag as last put on the map.
+    shown_flag: Option<super::offline_tutorial::FlagState>,
+    /// Every hint line this screen handled, for tests.
+    #[cfg(test)]
+    pub(super) hints_seen: Vec<String>,
 }
 
 /// Sounds the game uses, loaded up front.
@@ -440,6 +453,32 @@ impl Sandbox {
         let (art, atlas_size, atlas_pixels) =
             custom_ships::load_art(dir, tileset, &std::collections::HashMap::new())?;
         let atlas = renderer.create_texture(atlas_size, atlas_size, &atlas_pixels);
+        Ok(Self::assemble(
+            (art, atlas, custom_ships_seen),
+            dir,
+            tileset,
+            world,
+            objects,
+            me_id,
+            scale,
+            audio,
+            net,
+        ))
+    }
+
+    /// The screen round its artwork, which [`Sandbox::build`] has loaded.
+    #[allow(clippy::too_many_arguments)]
+    fn assemble(
+        (art, atlas, custom_ships_seen): (Art, TextureId, u64),
+        dir: &AssetDirs,
+        tileset: Option<&[u8]>,
+        world: World,
+        objects: Vec<MapObject>,
+        me_id: u16,
+        scale: u32,
+        audio: Option<Audio>,
+        net: Option<Online>,
+    ) -> Self {
         // Turf flags sit on the map's flag tiles, numbered in file order.
         let flag_tiles = objects
             .iter()
@@ -536,11 +575,17 @@ impl Sandbox {
             reveals: Vec::new(),
             waypoint: None,
             notice: hud::Notice::default(),
+            training: None,
+            local_settings: None,
+            ball_spawn: None,
+            shown_flag: None,
+            #[cfg(test)]
+            hints_seen: Vec::new(),
         };
         if s.me().is_alive() {
             s.spawn_warp_effect();
         }
-        Ok(s)
+        s
     }
 
     pub(super) fn me_index(&self) -> usize {
@@ -553,6 +598,18 @@ impl Sandbox {
 
     /// "name(bounty)" for another player's ship, online.
     pub(super) fn player_label(&self, id: u16) -> Option<String> {
+        if self.net.is_none() {
+            let name = self.training_bot_name(id)?;
+            let bounty = self
+                .world
+                .ship_index(id)
+                .map_or(0, |i| self.world.ships[i].bounty);
+            return match self.view.ship_names {
+                crate::config::ShipNames::NameAndBounty => Some(format!("{name}({bounty})")),
+                crate::config::ShipNames::Name => Some(name.to_string()),
+                crate::config::ShipNames::Off => None,
+            };
+        }
         let p = self.net.as_ref()?.session.player(id as i16)?;
         let bounty = self
             .world
@@ -624,21 +681,24 @@ impl Sandbox {
         ((t * 0.75).sin() * reach, (t * 0.63).sin() * reach)
     }
 
+    /// The arena's settings packet: the zone's online, the training arena's
+    /// offline in the training, none in the plain sandbox.
+    fn settings_packet(&self) -> Option<&oss_proto::ClientSettings> {
+        match self.net.as_ref() {
+            Some(n) => n.session.settings(),
+            None => self.local_settings.as_ref(),
+        }
+    }
+
     /// `Bomb:JitterTime` in seconds (0 offline).
     fn jitter_time(&self) -> f32 {
-        self.net
-            .as_ref()
-            .and_then(|n| n.session.settings())
+        self.settings_packet()
             .map_or(0.0, |cs| cs.jitter_time().max(0) as f32 / 100.0)
     }
 
     /// Moves your team's spawn area for `freq` (see [`spawn_area`]).
     fn place_spawn(&mut self, freq: u16) {
-        let area = self
-            .net
-            .as_ref()
-            .and_then(|n| n.session.settings())
-            .and_then(|cs| spawn_area(cs, freq));
+        let area = self.settings_packet().and_then(|cs| spawn_area(cs, freq));
         (self.world.spawn_center, self.world.spawn_radius) = area.unwrap_or((
             (512, 512),
             self.world.settings.warp_radius_limit.clamp(3, 512) as i32,
@@ -765,6 +825,12 @@ impl Sandbox {
     /// A tutorial hint line: the page shows it, a `reveal` or `point` glows
     /// round that part of the HUD, and a `waypoint` is drawn by the game.
     fn tutorial_hint(&mut self, line: &str) {
+        #[cfg(test)]
+        self.hints_seen.push(line.to_string());
+        // With no page to show them, the desktop's training says them in the log.
+        if cfg!(not(target_arch = "wasm32")) && self.training.is_some() {
+            log::info!("tutorial: {line}");
+        }
         match tutorial::parse_hint(line) {
             // A point glows the same way, and again each time it comes.
             Some(Hint::Reveal(part) | Hint::Point(part)) => {
@@ -778,6 +844,15 @@ impl Sandbox {
                 log::debug!("tutorial step {step} of {of}: {text}");
             }
             Some(Hint::Prompt(prompt)) => log::debug!("tutorial prompt: {prompt:?}"),
+            Some(Hint::Steps { step, of, act }) => {
+                log::debug!("tutorial: step {step} of {of}, {act}");
+            }
+            Some(Hint::Keys(keys)) => log::debug!("tutorial keys: {keys:?}"),
+            Some(Hint::Welcome) => log::debug!("tutorial welcome"),
+            Some(Hint::Finished) => {
+                log::debug!("tutorial finished");
+                self.waypoint = None;
+            }
             Some(Hint::End { list }) => {
                 log::debug!("tutorial over (arena list: {list})");
                 self.reveals.clear();
@@ -851,10 +926,19 @@ impl Sandbox {
                 self.send_chat_line(&line);
             }
         }
-        // The page's tutorial buttons, sent the way a typed line is.
+        // The page's tutorial buttons: the training's own offline, sent the way
+        // a typed line is online.
         for line in tutorial::take_commands() {
-            if self.online() {
-                self.send_chat_line(&line);
+            if self.in_training() {
+                match super::offline_tutorial::Command::from_line(&line) {
+                    Some(cmd) => self.training_command(cmd),
+                    None => log::debug!("not a training command: {line}"),
+                }
+            } else if self.online() {
+                match tutorial::zone_command(&line) {
+                    Some(line) => self.send_chat_line(&line),
+                    None => log::debug!("not a zone tutorial command: {line}"),
+                }
             }
         }
         #[cfg(target_arch = "wasm32")]
@@ -1014,6 +1098,7 @@ impl Sandbox {
             // Edge-triggered actions apply to one tick only.
             edges.clear();
             let mut inputs = vec![ShipInput::default(); self.world.ships.len()];
+            self.training_inputs(&mut inputs);
             let me = self.me_index();
             if let Some(slot) = inputs.get_mut(me) {
                 *slot = ship_input;
@@ -1034,6 +1119,7 @@ impl Sandbox {
             self.turret_and_crown();
             self.step_balls();
             self.handle_events(&events);
+            self.training_tick(&events);
             self.report(&events);
             self.report_motion_change(ship_input);
             self.spawn_exhaust();
@@ -1050,6 +1136,7 @@ impl Sandbox {
             }
         }
         self.send_position_if_due();
+        self.training_frame();
         if self.net.as_ref().is_some_and(|n| !n.is_replay())
             && let Some(line) = self.tracking.summary(self.world.tick)
         {
@@ -1384,7 +1471,9 @@ impl Sandbox {
         let expanded = self.expand_macros(line);
         let line = expanded.as_str();
         let Some(net) = self.net.as_ref() else {
-            self.local_command(line);
+            if !self.training_line(line) {
+                self.local_command(line);
+            }
             return;
         };
         let players: Vec<ChatPlayer> = net
@@ -1599,6 +1688,10 @@ impl Sandbox {
     }
 
     fn request_ship(&mut self, kind: u8) {
+        if !self.training_allows_ship(kind) {
+            self.message("Training flies the Warbird for now.", color::YELLOW);
+            return;
+        }
         if kind != SPECTATOR {
             self.last_ship = kind;
         }
@@ -1611,9 +1704,9 @@ impl Sandbox {
         // leaves you watching from where you were, which is what a player means
         // by it. Online the zone decides where a spectator starts, so that path
         // takes the position of the placeholder the server put there instead.
-        let (freq, was_at) = {
+        let (freq, was_at, old) = {
             let me = self.me();
-            (me.freq, me.pos.to_f32())
+            (me.freq, me.pos.to_f32(), me.kind)
         };
         let i = self.me_index();
         self.world.ships.remove(i);
@@ -1623,6 +1716,7 @@ impl Sandbox {
             self.spec_cam = was_at;
         } else {
             self.spawn_warp_effect();
+            self.training_ship_changed(old, kind);
         }
     }
 
@@ -2240,6 +2334,10 @@ impl Sandbox {
 
     /// Sends what the ball code decided (pickups, shots, goals).
     fn send_ball_actions(&mut self, actions: Vec<BallAction>) {
+        if self.net.is_none() && self.in_training() {
+            self.serve_ball(actions);
+            return;
+        }
         let Some(net) = self.net.as_mut() else { return };
         if actions.is_empty() {
             return;
@@ -2257,7 +2355,7 @@ impl Sandbox {
 
     /// One tick of the balls: movement, pickups, goals, the carry timer.
     fn step_balls(&mut self) {
-        if self.net.is_none() {
+        if self.net.is_none() && !self.in_training() {
             return;
         }
         let me = self.ball_player();
@@ -2284,7 +2382,7 @@ impl Sandbox {
 
     /// `Radar:MapZoomFactor`, online.
     pub(super) fn map_zoom(&self) -> Option<u32> {
-        let z = self.net.as_ref()?.session.settings()?.map_zoom_factor();
+        let z = self.settings_packet()?.map_zoom_factor();
         (z > 0).then_some(z as u32)
     }
 
@@ -2314,6 +2412,9 @@ impl Sandbox {
 
     /// Flags you carry, as the server last said.
     pub(super) fn carried_flags(&self) -> u32 {
+        if self.net.is_none() {
+            return u32::from(self.training_carries_flag());
+        }
         self.net
             .as_ref()
             .and_then(|n| n.session.me())
@@ -2947,8 +3048,14 @@ impl Sandbox {
         hud::draw(self, &ui, r);
         let (clock, refs) = (self.clock, self.screen_refs);
         self.lvz.draw(layer::AFTER_GAUGES, &c, &ui, r, clock, &refs);
-        self.draw_statbox(&ui, r);
-        self.draw_log(&ui, r);
+        if self.hud_shows(HudPart::Statbox) {
+            self.draw_statbox(&ui, r);
+        } else {
+            self.statbox_corner = (0.0, 0.0);
+        }
+        if self.hud_shows(HudPart::Chat) {
+            self.draw_log(&ui, r);
+        }
         self.lvz.draw(layer::AFTER_CHAT, &c, &ui, r, clock, &refs);
         self.lvz.draw(layer::TOP_MOST, &c, &ui, r, clock, &refs);
         // Over the zone's LVZ, so nothing covers the tutorial's guidance.
@@ -3001,13 +3108,29 @@ impl Sandbox {
     fn statbox_entries(&self) -> Vec<statbox::Entry> {
         let Some(net) = self.net.as_ref() else {
             let me = self.me();
-            return vec![statbox::Entry {
+            let mut entries = vec![statbox::Entry {
                 pid: self.me_id as i16,
                 name: "You".into(),
                 freq: me.freq as i16,
                 kill_points: me.bounty.min(i32::MAX as u32) as i32,
                 ..Default::default()
             }];
+            // The training's bots are in the list too.
+            if let Some(t) = self.training.as_ref() {
+                for (id, name) in t.bots() {
+                    let Some(ship) = self.world.ship_index(id).map(|i| &self.world.ships[i]) else {
+                        continue;
+                    };
+                    entries.push(statbox::Entry {
+                        pid: id as i16,
+                        name: name.to_string(),
+                        freq: ship.freq as i16,
+                        kill_points: ship.bounty.min(i32::MAX as u32) as i32,
+                        ..Default::default()
+                    });
+                }
+            }
+            return entries;
         };
         net.session
             .players()

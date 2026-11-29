@@ -256,6 +256,8 @@ pub fn for_keys(text: &str, key_for: impl Fn(&str) -> String) -> String {
 
 impl TutorialScript {
     /// Every line, the steps' then the prompts, in index order.
+    // The zone's model has it (its LVZ line images); the training doesn't need it.
+    #[allow(dead_code)]
     pub fn all_lines(&self) -> impl Iterator<Item = &TutorialLine> {
         self.steps
             .iter()
@@ -276,6 +278,8 @@ impl TutorialScript {
     }
 
     /// The first step of `act`, or `None` when the script has no such act.
+    // For starting at an act (`?tutorial swarm`), which the training doesn't offer yet.
+    #[allow(dead_code)]
     pub fn first_step_of_act(&self, act: i32) -> Option<usize> {
         self.steps.iter().position(|s| s.act == act)
     }

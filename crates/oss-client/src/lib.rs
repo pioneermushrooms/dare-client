@@ -75,7 +75,7 @@ mod cursor;
 mod game;
 mod gfx;
 
-pub use app::{Mode, Options, run, startup_lines};
+pub use app::{Mode, Options, TutorialSource, run, startup_lines};
 pub use cli::{init_logging, options, options_with, usage};
 pub use game::input::{Binding, Bindings, PadBindings};
 pub use game::online::{ServerOptions, Supplied};

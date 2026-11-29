@@ -26,12 +26,20 @@ pub struct RadarCache {
     revision: u64,
 }
 
+/// The HUD. In the offline training a part is drawn only once a step has
+/// revealed it ([`Sandbox::hud_shows`]); it then glows ([`draw_reveals`]).
 pub fn draw(s: &mut Sandbox, c: &Canvas, r: &mut Renderer) {
     if !s.spectating {
-        draw_energy(s, c, r);
-        draw_items(s, c, r);
+        if s.hud_shows(HudPart::Energy) {
+            draw_energy(s, c, r);
+        }
+        if s.hud_shows(HudPart::Items) {
+            draw_items(s, c, r);
+        }
     }
-    draw_radar(s, c, r);
+    if s.hud_shows(HudPart::Radar) {
+        draw_radar(s, c, r);
+    }
     draw_messages(s, c, r);
     s.dare_hud.draw(c, r, &s.screen_refs, s.clock);
 }

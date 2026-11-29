@@ -30,7 +30,7 @@ pub const PREFIX: &str = "~tut~ ";
 pub const CLIENT_COMMAND: &str = "?tutorialclient";
 
 /// A part of the HUD the tutorial uncovers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum HudPart {
     Radar,
     Energy,
@@ -89,6 +89,20 @@ pub enum Hint {
     Point(HudPart),
     /// The run ends in this many seconds. The page's.
     Countdown(u32),
+    /// Offline training: step `step` of `of`, in the act titled `act`, for the
+    /// page's step dots. The page's.
+    Steps {
+        step: u32,
+        of: u32,
+        act: String,
+    },
+    /// Offline training: the actions (`gun`, `left`...) whose keys the page's
+    /// keycap strip shows; none clears it. The page's.
+    Keys(Vec<String>),
+    /// The page's welcome card.
+    Welcome,
+    /// Offline training: the run is over and the page shows its end card.
+    Finished,
 }
 
 /// Tiles across (and down) a map.
@@ -135,6 +149,18 @@ pub fn parse_hint(text: &str) -> Option<Hint> {
         }
         "point" => HudPart::from_name(rest).map(Hint::Point),
         "countdown" => rest.parse().ok().map(Hint::Countdown),
+        "steps" => {
+            let mut words = rest.splitn(3, ' ');
+            let step: u32 = words.next()?.parse().ok()?;
+            let of: u32 = words.next()?.parse().ok()?;
+            let act = words.next().unwrap_or("").to_string();
+            (step >= 1 && step <= of).then_some(Hint::Steps { step, of, act })
+        }
+        "keys" => Some(Hint::Keys(
+            rest.split_whitespace().map(str::to_string).collect(),
+        )),
+        "welcome" if rest.is_empty() => Some(Hint::Welcome),
+        "finished" if rest.is_empty() => Some(Hint::Finished),
         _ => None,
     }
 }
@@ -164,12 +190,15 @@ pub fn log_or_hint(
 /// Longest arena name the page may ask to go to (the server's own limit is 15).
 const MAX_ARENA: usize = 16;
 
-/// The only lines the page may have the game send: `?skip`, `?leave`,
-/// `?tutorial` and `?go <arena>`. Anything else is `None`.
+/// The only lines the page may hand the game: `?skip`, `?leave`, `?tutorial`
+/// and `?go <arena>` for the zone, and the offline training's buttons `skip`,
+/// `leave`, `again` and `fly`. Anything else is `None`.
 pub fn accept_command(cmd: &str) -> Option<String> {
     let cmd = cmd.trim();
     match cmd {
-        "?skip" | "?leave" | "?tutorial" => return Some(cmd.to_string()),
+        "?skip" | "?leave" | "?tutorial" | "skip" | "leave" | "again" | "fly" => {
+            return Some(cmd.to_string());
+        }
         _ => {}
     }
     let arena = cmd.strip_prefix("?go ")?;
@@ -177,6 +206,19 @@ pub fn accept_command(cmd: &str) -> Option<String> {
         && arena.chars().count() <= MAX_ARENA
         && arena.chars().all(|c| c.is_ascii_alphanumeric() || c == '#');
     ok.then(|| format!("?go {arena}"))
+}
+
+/// What a page command is sent to the zone as: the training's buttons as the
+/// zone's commands (`skip` is `?skip`, `again` is `?tutorial`), `fly` as
+/// nothing (the zone's run ends by itself).
+pub fn zone_command(cmd: &str) -> Option<String> {
+    Some(match cmd {
+        "skip" => "?skip".to_string(),
+        "leave" => "?leave".to_string(),
+        "again" => "?tutorial".to_string(),
+        "fly" => return None,
+        other => other.to_string(),
+    })
 }
 
 /// Lines the page asked for, oldest first, until the game sends them.
@@ -191,7 +233,9 @@ static KEYS: Mutex<Option<Bindings>> = Mutex::new(None);
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub fn queue_command(cmd: &str) -> Result<(), String> {
     let line = accept_command(cmd).ok_or_else(|| {
-        format!("{cmd:?} is not a tutorial command (?skip, ?leave, ?tutorial or ?go <arena>)")
+        format!(
+            "{cmd:?} is not a tutorial command (?skip, ?leave, ?tutorial, ?go <arena>, skip, leave, again or fly)"
+        )
     })?;
     COMMANDS
         .lock()

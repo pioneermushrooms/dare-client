@@ -52,6 +52,36 @@ pub enum Mode {
     Login(Box<ServerOptions>),
     /// Playing a replay file back.
     Replay(PathBuf),
+    /// The offline training: the tutorial's script on the training map, with
+    /// no zone (browser play's tutorial, and `--tutorial <dir>`).
+    Tutorial(Box<TutorialSource>),
+}
+
+/// The offline training's three files, as read: `script.json`, `training.lvl`
+/// and `settings.json` (see the tutorial's settings format in the client's
+/// offline training).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TutorialSource {
+    pub script: String,
+    pub level: Vec<u8>,
+    pub settings: String,
+}
+
+impl TutorialSource {
+    /// Reads `script.json`, `training.lvl` and `settings.json` from `dir`.
+    pub fn read_dir(dir: &std::path::Path) -> Result<Self, String> {
+        let read = |name: &str| {
+            std::fs::read(dir.join(name)).map_err(|e| format!("{}: {e}", dir.join(name).display()))
+        };
+        let text = |name: &str| {
+            String::from_utf8(read(name)?).map_err(|_| format!("{name} is not UTF-8 text"))
+        };
+        Ok(Self {
+            script: text("script.json")?,
+            level: read("training.lvl")?,
+            settings: text("settings.json")?,
+        })
+    }
 }
 
 /// One scheduled keyboard event in a scripted run.
@@ -899,6 +929,8 @@ struct App {
     options: Options,
     dir: AssetDirs,
     level: Vec<u8>,
+    /// The offline training's files, read, for [`Mode::Tutorial`].
+    training: Option<crate::game::offline_tutorial::TutorialFiles>,
     running: Option<Running>,
     input: InputState,
     gilrs: Option<gilrs::Gilrs>,
@@ -992,7 +1024,16 @@ Put the game graphics in assets/classic beside the program, or point --assets-di
             oss_assets::locate::read_file(map).map_err(|e| e.to_string())?
         }
         Mode::Sandbox { map: None, .. } => crate::game::default_map::default_map(),
-        Mode::Zone(_) | Mode::Login(_) | Mode::Replay(_) => Vec::new(),
+        Mode::Zone(_) | Mode::Login(_) | Mode::Replay(_) | Mode::Tutorial(_) => Vec::new(),
+    };
+    // Read once, up front, so a fault in the files is said before a window opens.
+    let training = match &options.mode {
+        Mode::Tutorial(src) => Some(crate::game::offline_tutorial::TutorialFiles::parse(
+            &src.script,
+            &src.level,
+            &src.settings,
+        )?),
+        _ => None,
     };
 
     let event_loop = EventLoop::<AppEvent>::with_user_event()
@@ -1018,6 +1059,7 @@ Put the game graphics in assets/classic beside the program, or point --assets-di
         options,
         dir,
         level,
+        training,
         running: None,
         input,
         gilrs,
@@ -1162,6 +1204,7 @@ impl ApplicationHandler<AppEvent> for App {
             Mode::Zone(z) => window_title(&z.server, &[]),
             Mode::Login(_) => "Open SubSpace".to_string(),
             Mode::Replay(p) => format!("Open SubSpace — replay {}", p.display()),
+            Mode::Tutorial(_) => "Open SubSpace — training".to_string(),
         };
         // In the browser the page owns the tab title and the canvas size: the
         // canvas fills the window by CSS and the client follows it on resize.
@@ -1418,15 +1461,22 @@ impl App {
         }
         let scale = wanted_scale(self.options.scale, window.scale_factor());
         let screen = match &self.options.mode {
-            Mode::Sandbox { ship, .. } => {
-                match Sandbox::new(
-                    &mut renderer,
-                    &self.dir,
-                    &self.level,
-                    *ship,
-                    scale,
-                    self.audio(),
-                ) {
+            Mode::Sandbox { .. } | Mode::Tutorial(_) => {
+                let built = match (&self.options.mode, &self.training) {
+                    (Mode::Tutorial(_), Some(files)) => {
+                        Sandbox::new_tutorial(&mut renderer, &self.dir, files, scale, self.audio())
+                    }
+                    (Mode::Sandbox { ship, .. }, _) => Sandbox::new(
+                        &mut renderer,
+                        &self.dir,
+                        &self.level,
+                        *ship,
+                        scale,
+                        self.audio(),
+                    ),
+                    _ => Err("the training's files were not read".to_string()),
+                };
+                match built {
                     Ok(mut s) => {
                         s.aim_bot = self.options.autopilot;
                         s.scripted = self.options.send.clone();
