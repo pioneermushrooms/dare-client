@@ -327,7 +327,8 @@ impl TutorialScript {
         let door_wall = match root.get("doorWall") {
             None => None,
             Some(Value::Object(dw)) => {
-                let from = spot(dw, "from", "doorWall")?.ok_or_else(|| bad("doorWall", "needs from"))?;
+                let from =
+                    spot(dw, "from", "doorWall")?.ok_or_else(|| bad("doorWall", "needs from"))?;
                 let to = spot(dw, "to", "doorWall")?.ok_or_else(|| bad("doorWall", "needs to"))?;
                 if to.x < from.x || to.y < from.y || to.x - from.x > 30 || to.y - from.y > 3 {
                     return Err(bad(
@@ -338,7 +339,10 @@ impl TutorialScript {
                 Some((from, to))
             }
             Some(_) => {
-                return Err(bad("doorWall", "must be {\"from\": \"x y\", \"to\": \"x y\"}"));
+                return Err(bad(
+                    "doorWall",
+                    "must be {\"from\": \"x y\", \"to\": \"x y\"}",
+                ));
             }
         };
 
@@ -786,7 +790,10 @@ mod tests {
             r#"{"from": "1 2", "to": "40 2"}"#,
         ] {
             let err = with(bad).unwrap_err().to_string();
-            assert!(err.starts_with("tutorial script: 'doorWall' "), "{bad}: {err}");
+            assert!(
+                err.starts_with("tutorial script: 'doorWall' "),
+                "{bad}: {err}"
+            );
         }
     }
 

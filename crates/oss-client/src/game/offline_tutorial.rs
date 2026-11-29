@@ -1771,11 +1771,9 @@ pub(crate) mod tests {
         let p = world.ships[0].pos.pixels();
         assert_eq!((p.x / 16, p.y / 16), (450, 455));
         // no warp effect: the zone's stop is a silent WarpTo
-        assert!(
-            !t.take_out()
-                .iter()
-                .any(|o| matches!(o, Out::Events(e) if e.iter().any(|e| matches!(e, Event::Warped { .. })))),
-        );
+        assert!(!t.take_out().iter().any(
+            |o| matches!(o, Out::Events(e) if e.iter().any(|e| matches!(e, Event::Warped { .. })))
+        ),);
         // the door's first row is bricked on the enemy freq
         assert_eq!(door_bricks(&world, &t), row(458));
         // the other row 3 s on, while the first is still up (bricks last 5 s)
@@ -1785,7 +1783,10 @@ pub(crate) mod tests {
         assert_eq!(door_bricks(&world, &t), both);
         // still shut 20 s into the fight
         let c = run_ticks(&mut world, &mut t, c, 2000);
-        assert!(!door_bricks(&world, &t).is_empty(), "shut through the fight");
+        assert!(
+            !door_bricks(&world, &t).is_empty(),
+            "shut through the fight"
+        );
         // the fight over: open again within 5 s
         let mut c = c;
         skip_to(&mut world, &mut t, "flag", &mut c);
@@ -1815,9 +1816,16 @@ pub(crate) mod tests {
             respawn_tick: world.tick,
         };
         world.respawn(0);
-        t.after_tick(&mut world, &[Event::Respawned { ship: ME }], secs(clock + 0.1));
+        t.after_tick(
+            &mut world,
+            &[Event::Respawned { ship: ME }],
+            secs(clock + 0.1),
+        );
         run_ticks(&mut world, &mut t, clock + 0.1, 510);
-        assert!(door_bricks(&world, &t).is_empty(), "open within 5 s of the respawn");
+        assert!(
+            door_bricks(&world, &t).is_empty(),
+            "open within 5 s of the respawn"
+        );
     }
 
     #[test]
@@ -2015,7 +2023,10 @@ pub(crate) mod tests {
         t.command(Command::Skip, &mut world, secs(clock + 1.0));
         let out = t.take_out();
         // the reply waits for the player's hi: not said as the step starts
-        assert!(!out.iter().any(|o| matches!(o, Out::BotChat { .. })), "{out:?}");
+        assert!(
+            !out.iter().any(|o| matches!(o, Out::BotChat { .. })),
+            "{out:?}"
+        );
         assert!(hints(&out).contains(&"~tut~ reveal chat".to_string()));
         t.said_public(&mut world, secs(clock + 2.0));
         let out = t.take_out();
