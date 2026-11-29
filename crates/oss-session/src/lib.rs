@@ -1338,6 +1338,11 @@ impl Session {
                 self.files_accepted.clear();
                 self.files_bad.clear();
                 self.downloads.clear();
+                // A new arena's files: a transfer still coming from the arena before (the zone
+                // moved the player while it was being sent) is ignored when it arrives, so it
+                // must not hold up this arena's requests. Waiting on it left a newcomer moved
+                // into the tutorial with no map.
+                self.downloading = None;
                 self.map = Some(MapInfo {
                     name: name.clone(),
                     checksum,
