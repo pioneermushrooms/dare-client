@@ -237,7 +237,9 @@ impl TutorialRun {
             // the step's bot answers what the player just did (the teammate's reply to their hi), then the next step
             let next = self.advance(now);
             return match reply {
-                Some(r) => std::iter::once(TutorialEffect::BotSays(r)).chain(next).collect(),
+                Some(r) => std::iter::once(TutorialEffect::BotSays(r))
+                    .chain(next)
+                    .collect(),
                 None => next,
             };
         }
