@@ -31,31 +31,7 @@
 //! fights anyone on another freq, bot or pilot; an old `peers` line is still
 //! accepted and does nothing.
 
-/// How a bot flies.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Behaviour {
-    #[default]
-    Idle,
-    Patrol,
-    Sentry,
-    Fighter,
-    /// The tutorial's training swarm: holds a ring `range` tiles out from the
-    /// nearest pilot and fires slowly, with no dodging.
-    Swarm,
-}
-
-impl Behaviour {
-    fn from_name(s: &str) -> Option<Self> {
-        Some(match s.to_ascii_lowercase().as_str() {
-            "idle" => Self::Idle,
-            "patrol" => Self::Patrol,
-            "sentry" => Self::Sentry,
-            "fighter" => Self::Fighter,
-            "swarm" => Self::Swarm,
-            _ => return None,
-        })
-    }
-}
+pub use oss_brain::Behaviour;
 
 /// Everything a script sets.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

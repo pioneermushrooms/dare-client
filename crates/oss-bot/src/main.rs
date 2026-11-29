@@ -10,10 +10,8 @@
 //! an arena's bots as its standard input lists them (see `lineup`), each on its
 //! own thread with its own connection.
 
-mod brain;
 mod host;
 mod lineup;
-mod nav;
 mod report;
 mod script;
 mod talk;
@@ -37,10 +35,9 @@ use oss_session::{
 use oss_sim::fixed::Rng;
 use oss_sim::{Event, Pos, ShipInput, ShipState, VEL_SCALE, World, toggle};
 
-use brain::{Brain, Contact, Leaving, SAFE_TILES, View};
+use oss_brain::{Brain, Contact, Leaving, Nav, SAFE_TILES, View};
 use host::{Host, Place, lineup_from_options};
 use lineup::{Entry, Seat};
-use nav::Nav;
 use report::{Reports, run_ticks};
 use script::Script;
 use talk::Talk;
