@@ -226,7 +226,9 @@ impl Lvz {
                     } else if super::art::is_overridable(&stem) {
                         match decode_image(&d) {
                             Ok(mut img) => {
-                                img.key_black_transparent();
+                                if super::art::keys_black(&stem) {
+                                    img.key_black_transparent();
+                                }
                                 log::info!("{name}: {file_name} replaces the standard {stem}");
                                 self.art_overrides.insert(stem, img);
                                 self.art_changed = true;

@@ -107,7 +107,7 @@ pub fn set_graphic(name: &str, img: Option<Image>) -> Result<(), String> {
             if img.width == 0 || img.height == 0 {
                 return Err("that picture is empty".to_string());
             }
-            if img.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255) {
+            if art::keys_black(&name) && img.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255) {
                 img.key_black_transparent();
             }
             other.insert(name, img);

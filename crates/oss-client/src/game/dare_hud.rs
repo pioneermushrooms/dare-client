@@ -52,7 +52,12 @@ pub struct DareHud {
 
 fn rgba(v: u32) -> [f32; 4] {
     let b = v.to_be_bytes();
-    [b[0] as f32 / 255.0, b[1] as f32 / 255.0, b[2] as f32 / 255.0, b[3] as f32 / 255.0]
+    [
+        b[0] as f32 / 255.0,
+        b[1] as f32 / 255.0,
+        b[2] as f32 / 255.0,
+        b[3] as f32 / 255.0,
+    ]
 }
 
 /// A small reader that gives up (None) instead of reading past the end.
@@ -78,7 +83,8 @@ impl Rd<'_> {
         self.u16().map(|v| v as i16)
     }
     fn u32(&mut self) -> Option<u32> {
-        self.bytes(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        self.bytes(4)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     }
     fn text(&mut self) -> Option<String> {
         let n = self.u8()? as usize;
@@ -117,7 +123,8 @@ impl DareHud {
                 let id = r.u8()?;
                 let flags = r.u8()?;
                 let ms = r.u32()? as f32 / 1000.0;
-                let (anchor, dx, dy, style, color) = (r.u8()?, r.i16()?, r.i16()?, r.u8()?, r.u32()?);
+                let (anchor, dx, dy, style, color) =
+                    (r.u8()?, r.i16()?, r.i16()?, r.u8()?, r.u32()?);
                 let label = r.text()?;
                 let counts_up = flags & 2 != 0;
                 let t = Timer {
@@ -140,7 +147,12 @@ impl DareHud {
                 let ms = r.u16()? as f32 / 1000.0;
                 let (style, color) = (r.u8()?, r.u32()?);
                 let text = r.text()?;
-                self.banner = Some(Banner { text, until: now + ms, large: style == 1, rgba: rgba(color) });
+                self.banner = Some(Banner {
+                    text,
+                    until: now + ms,
+                    large: style == 1,
+                    rgba: rgba(color),
+                });
             }
             4 => self.clear(),
             _ => return None,
@@ -164,12 +176,18 @@ impl DareHud {
 
     /// The timers as shown now, by id: (label, time text). For tests and the HUD.
     pub fn lines(&self, now: f32) -> Vec<(u8, String, String)> {
-        self.timers.iter().map(|(&id, t)| (id, t.label.clone(), timer_text(Self::value(t, now)))).collect()
+        self.timers
+            .iter()
+            .map(|(&id, t)| (id, t.label.clone(), timer_text(Self::value(t, now))))
+            .collect()
     }
 
     /// The banner's text while it shows.
     pub fn banner(&self, now: f32) -> Option<&str> {
-        self.banner.as_ref().filter(|b| now < b.until).map(|b| b.text.as_str())
+        self.banner
+            .as_ref()
+            .filter(|b| now < b.until)
+            .map(|b| b.text.as_str())
     }
 
     /// Draws the timers at their screen references (label above the time, both
@@ -186,7 +204,11 @@ impl DareHud {
             let scale = if t.large { 2.0 } else { 1.0 };
             let value = Self::value(t, now);
             // the last ten seconds of a countdown turn red
-            let col = if !t.counts_up && t.paused.is_none() && value < 10.0 { [1.0, 0.35, 0.35, 1.0] } else { t.rgba };
+            let col = if !t.counts_up && t.paused.is_none() && value < 10.0 {
+                [1.0, 0.35, 0.35, 1.0]
+            } else {
+                t.rgba
+            };
             text_scaled(c, r, cx, y, scale, col, &timer_text(value));
         }
         if let Some(b) = self.banner.as_ref().filter(|b| now < b.until) {
@@ -194,7 +216,15 @@ impl DareHud {
             // fade out over the last half second
             let mut col = b.rgba;
             col[3] *= ((b.until - now) * 2.0).clamp(0.0, 1.0);
-            text_scaled(c, r, (c.view_w / 2.0).floor(), (c.view_h * 0.3).floor(), scale, col, &b.text);
+            text_scaled(
+                c,
+                r,
+                (c.view_w / 2.0).floor(),
+                (c.view_h * 0.3).floor(),
+                scale,
+                col,
+                &b.text,
+            );
         }
     }
 }
@@ -253,7 +283,12 @@ mod tests {
         assert!(h.apply(&[0x3F, 2, 7], 0.0)); // clearing one that isn't there is fine
         assert!(h.apply(&[0x3F, 2, 2], 0.0));
         assert_eq!(h.lines(0.0).len(), 1);
-        assert!(h.apply(&[0x3F, 3, 0xB8, 0x0B, 1, 0xFF, 0, 0, 0xFF, 3, b'G', b'O', b'!'], 10.0));
+        assert!(h.apply(
+            &[
+                0x3F, 3, 0xB8, 0x0B, 1, 0xFF, 0, 0, 0xFF, 3, b'G', b'O', b'!'
+            ],
+            10.0
+        ));
         assert_eq!(h.banner(12.9), Some("GO!"));
         assert_eq!(h.banner(13.0), None);
         assert!(h.apply(&[0x3F, 4], 0.0));

@@ -96,12 +96,24 @@ impl Art {
 }
 
 /// Sheets an LVZ file can replace, by file name without extension (lowercase),
-/// besides `ship1`..`ship8`. Mirrors the graphics nullspace lets zones override.
+/// besides `ship1`..`ship8`. Mirrors the graphics nullspace lets zones override,
+/// plus the HUD's own art (the energy bar and digits, the item icons and their
+/// counts, the text font and the UI colours), which a pilot's Armory can replace too.
 pub const OVERRIDABLE: &[&str] = &[
     "ships", "bullets", "bombs", "mines", "explode0", "explode1", "explode2", "warp", "exhaust",
     "goal", "flag", "prizes", "shrapnel", "warppnt", "repel", "shield", "super", "empburst",
-    "rocket", "powerb", "over1", "over2", "over3", "over4", "over5", "wall", "gradient",
+    "rocket", "powerb", "over1", "over2", "over3", "over4", "over5", "wall", "gradient", "hlthbar",
+    "engyfont", "tallfont", "icons", "icondoor", "colors",
 ];
+
+/// Overridable sheets in which black is a colour, so a replacement keeps it: `colors`
+/// (its row 0 is "blank" black, and its rows are read as colours, not drawn).
+pub const OPAQUE: &[&str] = &["colors"];
+
+/// Whether a replacement for `name` has its black keyed out (every sheet but [`OPAQUE`]).
+pub fn keys_black(name: &str) -> bool {
+    !OPAQUE.contains(&name)
+}
 
 /// Whether an LVZ file named `stem` (no extension, lowercase) replaces a standard sheet.
 pub fn is_overridable(stem: &str) -> bool {
@@ -211,12 +223,15 @@ pub fn load_with(
     art.tiles = add(&prepare_tileset(tileset))?;
     // Loaded before the sheet helper below, because black is a colour here (row 0
     // is "blank") and must not be keyed out.
-    art.colors = match dir.load_graphic("colors") {
-        Ok(img) => add(&img)?,
-        Err(e) => {
-            log::warn!("{e}");
-            Region::default()
-        }
+    art.colors = match overrides.get("colors") {
+        Some(img) => add(img)?,
+        None => match dir.load_graphic("colors") {
+            Ok(img) => add(&img)?,
+            Err(e) => {
+                log::warn!("{e}");
+                Region::default()
+            }
+        },
     };
 
     let mut sheet = |name: &str, required: bool| -> Result<Region, String> {
@@ -294,6 +309,19 @@ pub fn load_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The HUD's art can be replaced like the rest; `colors` keeps its black (it is a colour there).
+    #[test]
+    fn hud_art_is_replaceable_and_colors_keeps_its_black() {
+        for name in [
+            "hlthbar", "engyfont", "tallfont", "icons", "icondoor", "colors",
+        ] {
+            assert!(is_overridable(name), "{name}");
+        }
+        assert!(!keys_black("colors"));
+        assert!(keys_black("icons") && keys_black("bombs"));
+        assert!(!is_overridable("tiles") && !is_overridable("radarh"));
+    }
 
     #[test]
     fn a_ships_own_weapon_sheet_wins_for_its_shots_only() {
