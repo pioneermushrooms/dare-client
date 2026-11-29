@@ -1702,7 +1702,7 @@ pub(crate) mod tests {
         at(&mut world, 570, 450);
         let events = world.step(&[]);
         t.after_tick(&mut world, &events, secs(clock + 3.0));
-        assert_eq!(t.step_index(), step_named(&t, "green"));
+        assert_eq!(t.step_index(), step_named(&t, "chat"));
     }
 
     #[test]
@@ -1800,7 +1800,7 @@ pub(crate) mod tests {
         let (mut world, mut t) = setup();
         t.start(&mut world, secs(0.0));
         let mut clock = 0.0;
-        skip_to(&mut world, &mut t, "green", &mut clock);
+        skip_to(&mut world, &mut t, "safezone", &mut clock);
         t.take_out();
         t.command(Command::Skip, &mut world, secs(clock + 1.0));
         let out = t.take_out();
