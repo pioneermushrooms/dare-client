@@ -309,47 +309,99 @@ pub fn draw_reveals(s: &mut Sandbox, c: &Canvas, r: &mut Renderer) {
 /// The tutorial's on-screen marker colours: amber with a red edge, as its LVZ marker.
 const WAYPOINT_AMBER: [f32; 4] = [1.0, 0.69, 0.0, 1.0];
 const WAYPOINT_RED: [f32; 4] = [0.85, 0.1, 0.05, 1.0];
-/// How far in from the screen's edge the waypoint arrow stays, in interface pixels.
-const WAYPOINT_MARGIN: f32 = 28.0;
+/// How far from the ship the waypoint arrow rides, in interface pixels: the
+/// same ring as the Continuum LVZ compass.
+const WAYPOINT_RING: f32 = 60.0;
 
-/// The arrow at the screen's edge that points at an off-screen waypoint.
+/// The arrow on the ring round the ship that points at an off-screen waypoint.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct EdgeArrow {
-    /// Where its middle goes, from the screen's top-left.
+pub(super) struct RingArrow {
+    /// Where its middle goes, from the ship's middle.
     pub x: f32,
     pub y: f32,
     /// Which way it points, in radians: 0 is east, and y grows down the screen.
     pub angle: f32,
 }
 
-/// Where the arrow pointing at `to` goes on a screen `view` across and down,
-/// centred on `from`, all in the same pixels: on the line from the centre
-/// towards `to`, kept `margin` in from the edges. `None` while `to` is on
-/// screen, where a marker shows the spot instead.
-pub(super) fn edge_arrow(
+/// Where the arrow pointing at `to` goes on a ring of `radius` round the ship
+/// at `from`, on a screen `view` across and down centred on the ship (`view`,
+/// `from` and `to` in the same pixels; `radius` in the pixels the result is
+/// wanted in). The angle is exact, not snapped to a compass point. `None`
+/// while `to` is on screen, where a marker shows the spot instead.
+pub(super) fn ring_arrow(
     view: (f32, f32),
     from: (f32, f32),
     to: (f32, f32),
-    margin: f32,
-) -> Option<EdgeArrow> {
-    let (half_w, half_h) = (view.0 / 2.0, view.1 / 2.0);
+    radius: f32,
+) -> Option<RingArrow> {
     let (dx, dy) = (to.0 - from.0, to.1 - from.1);
-    if dx.abs() <= half_w && dy.abs() <= half_h {
+    if dx.abs() <= view.0 / 2.0 && dy.abs() <= view.1 / 2.0 {
         return None;
     }
-    let (in_w, in_h) = ((half_w - margin).max(0.0), (half_h - margin).max(0.0));
-    // Off screen, so at least one of the two is finite; `min` drops a NaN.
-    let t = (in_w / dx.abs()).min(in_h / dy.abs());
-    Some(EdgeArrow {
-        x: half_w + dx * t,
-        y: half_h + dy * t,
-        angle: dy.atan2(dx),
+    let angle = dy.atan2(dx);
+    Some(RingArrow {
+        x: radius * angle.cos(),
+        y: radius * angle.sin(),
+        angle,
     })
 }
 
-/// The zone's tutorial waypoint, over the world: an arrowhead at the screen's edge
-/// pointing at the spot while it is off screen, a pulsing marker on it once it
-/// is on screen. `c` is the world's canvas, `ui` the interface's.
+/// How long a prize message stays up, and how much of that it fades over.
+const NOTICE_SECS: f32 = 2.0;
+const NOTICE_FADE_SECS: f32 = 0.5;
+/// How far above the ship's middle a notice's text sits, in interface pixels.
+const NOTICE_RISE: f32 = 80.0;
+
+/// The brief message in the middle of the screen a prize shows, as in
+/// Continuum: not in the chat log. The newest replaces any older one.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Notice {
+    shown: Option<(String, bool, f32)>,
+}
+
+impl Notice {
+    /// Shows `text` (`bad` for a negative prize) from game time `now`.
+    pub fn show(&mut self, text: impl Into<String>, bad: bool, now: f32) {
+        self.shown = Some((text.into(), bad, now));
+    }
+
+    /// The text and its opacity at `now`, or `None` once it has faded.
+    pub fn at(&self, now: f32) -> Option<(&str, bool, f32)> {
+        let (text, bad, since) = self.shown.as_ref()?;
+        let age = now - since;
+        if !(0.0..NOTICE_SECS).contains(&age) {
+            return None;
+        }
+        let alpha = ((NOTICE_SECS - age) / NOTICE_FADE_SECS).min(1.0);
+        Some((text, *bad, alpha))
+    }
+}
+
+/// Takes a prize's message: it goes to the centre-of-screen `notice`, never
+/// the chat log.
+pub(super) fn prize_message(notice: &mut Notice, text: &str, bad: bool, now: f32) {
+    notice.show(text, bad, now);
+}
+
+/// The prize notice, centred a little above the ship.
+pub fn draw_notice(s: &Sandbox, ui: &Canvas, r: &mut Renderer) {
+    let Some((text, bad, alpha)) = s.notice.at(s.clock) else {
+        return;
+    };
+    let rgb = if bad {
+        [1.0, 0.92, 0.2]
+    } else {
+        [0.3, 1.0, 0.3]
+    };
+    let x = ((ui.view_w - text.len() as f32 * 8.0) / 2.0).floor();
+    let y = (ui.view_h / 2.0 - NOTICE_RISE).floor();
+    ui.text_tinted(r, x, y, [rgb[0], rgb[1], rgb[2], alpha], text);
+}
+
+/// The zone's tutorial waypoint, over everything the zone's LVZ draws: an
+/// arrowhead on a ring round the ship pointing at the spot while it is off
+/// screen, a pulsing marker on it once it is on screen. `c` is the world's
+/// canvas, `ui` the interface's.
 pub fn draw_waypoint(s: &Sandbox, c: &Canvas, ui: &Canvas, r: &mut Renderer) {
     let Some((tx, ty)) = s.waypoint else {
         return;
@@ -358,8 +410,8 @@ pub fn draw_waypoint(s: &Sandbox, c: &Canvas, ui: &Canvas, r: &mut Renderer) {
     // World-canvas pixels to interface pixels.
     let k = c.scale / ui.scale;
     let pulse = 0.5 + 0.5 * (s.clock * std::f32::consts::TAU * 1.2).sin();
-    match edge_arrow((c.view_w, c.view_h), c.cam, to, WAYPOINT_MARGIN / k) {
-        Some(a) => arrowhead(ui, r, a.x * k, a.y * k, a.angle),
+    match ring_arrow((c.view_w, c.view_h), c.cam, to, WAYPOINT_RING) {
+        Some(a) => arrowhead(ui, r, ui.view_w / 2.0 + a.x, ui.view_h / 2.0 + a.y, a.angle),
         None => {
             let (wx, wy) = c.world_to_ui(to.0, to.1);
             let (x, y) = (wx * k, wy * k);
@@ -485,7 +537,7 @@ fn inside_polygon(points: &[(f64, f64)], u: f64, v: f64) -> bool {
 }
 
 /// The arrow's colour at `(px, py)` from its middle, pointing `angle` (see
-/// [`EdgeArrow`]); `None` where nothing is drawn. The same rules, in the same
+/// [`RingArrow`]); `None` where nothing is drawn. The same rules, in the same
 /// order, as the LVZ's `colourAt`, so at the eight compass points the two are
 /// the same pixels.
 fn arrow_ink(edges: &[[f64; 6]], angle: f64, px: f64, py: f64) -> Option<Ink> {
@@ -530,7 +582,7 @@ fn arrow_ink(edges: &[[f64; 6]], angle: f64, px: f64, py: f64) -> Option<Ink> {
 
 /// The tutorial's arrowhead with its middle at `(x, y)` (rounded to a whole
 /// interface pixel, as the LVZ image's middle is), pointing `angle` (see
-/// [`EdgeArrow`]): solid amber, bevelled, with a red pip and a dark outline,
+/// [`RingArrow`]): solid amber, bevelled, with a red pip and a dark outline,
 /// one interface pixel at a time in runs of a colour.
 fn arrowhead(c: &Canvas, r: &mut Renderer, x: f32, y: f32, angle: f32) {
     let (x, y) = (x.round(), y.round());
@@ -1249,48 +1301,56 @@ mod tests {
     use super::*;
     use crate::game::statbox;
 
-    /// Each part's outline is read off the anchors, so it follows the HUD.
     #[test]
-    fn the_waypoint_arrow_sits_at_the_edge_towards_the_spot() {
+    fn the_waypoint_arrow_rides_the_ring_towards_the_spot() {
         let view = (800.0, 600.0);
         let me = (5000.0, 5000.0);
         // On screen, edges included: no arrow (the marker shows it).
         for to in [me, (5400.0, 5300.0), (4600.0, 4700.0), (5399.0, 5000.0)] {
-            assert_eq!(edge_arrow(view, me, to, 20.0), None, "{to:?}");
+            assert_eq!(ring_arrow(view, me, to, 60.0), None, "{to:?}");
         }
         let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
-        // Straight east, far off: at the right edge, margin in, pointing east.
-        let a = edge_arrow(view, me, (9000.0, 5000.0), 20.0).unwrap();
+        // Straight east: 60 px east of the ship, pointing east.
+        let a = ring_arrow(view, me, (9000.0, 5000.0), 60.0).unwrap();
         assert!(
-            near(a.x, 780.0) && near(a.y, 300.0) && near(a.angle, 0.0),
+            near(a.x, 60.0) && near(a.y, 0.0) && near(a.angle, 0.0),
             "{a:?}"
         );
-        // North (up the screen): the top edge, pointing at -90 degrees.
-        let a = edge_arrow(view, me, (5000.0, 1000.0), 20.0).unwrap();
-        assert!(near(a.x, 400.0) && near(a.y, 20.0), "{a:?}");
+        // North is up the screen.
+        let a = ring_arrow(view, me, (5000.0, 1000.0), 60.0).unwrap();
+        assert!(near(a.x, 0.0) && near(a.y, -60.0), "{a:?}");
         assert!(near(a.angle, -std::f32::consts::FRAC_PI_2), "{a:?}");
-        // West and south.
-        let a = edge_arrow(view, me, (1000.0, 5000.0), 20.0).unwrap();
-        assert!(near(a.x, 20.0) && near(a.y, 300.0), "{a:?}");
-        let a = edge_arrow(view, me, (5000.0, 9000.0), 20.0).unwrap();
-        assert!(near(a.x, 400.0) && near(a.y, 580.0), "{a:?}");
-        // South-east at 45 degrees on a wide screen: the bottom edge stops it
-        // first, on the diagonal from the centre.
-        let a = edge_arrow(view, me, (6000.0, 6000.0), 20.0).unwrap();
-        assert!(near(a.x, 680.0) && near(a.y, 580.0), "{a:?}");
-        assert!(near(a.angle, std::f32::consts::FRAC_PI_4), "{a:?}");
-        // Just past the right edge, a little high: on the right margin, aimed at it.
-        let a = edge_arrow(view, me, (5401.0, 4900.0), 20.0).unwrap();
-        assert!(near(a.x, 780.0), "{a:?}");
-        assert!(a.y < 300.0 && a.y > 200.0, "{a:?}");
-        // Whatever the direction, it stays inside the margin.
+        // The angle is exact, not snapped: 3 east, 4 south is atan2(4, 3).
+        let a = ring_arrow(view, me, (8000.0, 9000.0), 60.0).unwrap();
+        assert!(near(a.angle, (4.0f32).atan2(3.0)), "{a:?}");
+        assert!(near(a.x, 36.0) && near(a.y, 48.0), "{a:?}");
+        // Whatever the direction, it is on the ring and aimed along its radius.
         for i in 0..64 {
             let t = i as f32 / 64.0 * std::f32::consts::TAU;
             let to = (me.0 + 3000.0 * t.cos(), me.1 + 3000.0 * t.sin());
-            let a = edge_arrow(view, me, to, 20.0).unwrap();
-            assert!((19.99..=780.01).contains(&a.x), "{a:?}");
-            assert!((19.99..=580.01).contains(&a.y), "{a:?}");
+            let a = ring_arrow(view, me, to, 60.0).unwrap();
+            assert!(near((a.x * a.x + a.y * a.y).sqrt(), 60.0), "{a:?}");
+            assert!(near(a.y.atan2(a.x), a.angle), "{a:?}");
         }
+    }
+
+    /// A prize message shows centred and fades; it never reaches the chat log.
+    #[test]
+    fn a_prize_message_is_a_notice_not_a_chat_line() {
+        use crate::game::chat::ChatLog;
+        let chat = ChatLog::default();
+        let mut notice = Notice::default();
+        assert_eq!(notice.at(0.0), None);
+        prize_message(&mut notice, "Guns upgraded", false, 10.0);
+        assert!(chat.lines(80, 8).is_empty(), "prize text went to chat");
+        assert_eq!(notice.at(10.5), Some(("Guns upgraded", false, 1.0)));
+        // Newest replaces older.
+        prize_message(&mut notice, "Temporary SuperPower!", true, 11.0);
+        assert_eq!(notice.at(11.0).map(|n| n.0), Some("Temporary SuperPower!"));
+        // Fading over the last half second, gone after two.
+        let (_, _, a) = notice.at(12.75).unwrap();
+        assert!((a - 0.5).abs() < 1e-4, "{a}");
+        assert_eq!(notice.at(13.0), None);
     }
 
     /// The LVZ arrow north (dare-zone tools/tutorial-lvz/arrows.js, 40x40).
