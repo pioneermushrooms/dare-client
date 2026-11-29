@@ -33,9 +33,9 @@ use oss_session::{
     MAX_NAME, SPECTATOR, Session, SessionConfig, SessionEvent, State, chat_type, name_refusal,
 };
 use oss_sim::fixed::Rng;
-use oss_sim::{Event, Pos, ShipInput, ShipState, VEL_SCALE, World, toggle};
+use oss_sim::{Event, Pos, ShipInput, ShipState, World};
 
-use oss_brain::{Brain, Contact, Leaving, Nav, SAFE_TILES, View};
+use oss_brain::{Brain, Leaving, Nav, SAFE_TILES, px, view};
 use host::{Host, Place, lineup_from_options};
 use lineup::{Entry, Seat};
 use report::{Reports, run_ticks};
@@ -271,17 +271,6 @@ fn spawn_area(cs: &ClientSettings, freq: u16) -> Option<((i32, i32), i32)> {
         2 | 4 => Some(((side(freq), side(freq / 2)), 0x80)),
         _ => None,
     }
-}
-
-/// Pixels, from the simulation's position units.
-fn px(p: Pos) -> (f32, f32) {
-    p.to_f32()
-}
-
-/// Pixels per second, from the simulation's velocity units.
-fn per_second(v: oss_sim::Vel) -> (f32, f32) {
-    let k = VEL_SCALE as f32 * 10.0;
-    (v.x as f32 / k, v.y as f32 / k)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1036,60 +1025,6 @@ fn random_walk(t: u32, r: u32) -> ShipInput {
     }
 }
 
-/// What the brain sees this tick: the bot's ship `me`, the ships it may fight
-/// (alive, on another freq, out of safe zones: bot or pilot alike, never a
-/// teammate) and the shots coming from other freqs.
-fn view<'a>(
-    world: &World,
-    me: usize,
-    enemies: &'a mut Vec<Contact>,
-    shots: &'a mut Vec<Contact>,
-) -> View<'a> {
-    let ship = &world.ships[me];
-    let s = &world.settings.ships[ship.kind as usize % 8];
-    enemies.clear();
-    enemies.extend(
-        world
-            .ships
-            .iter()
-            .filter(|o| {
-                o.id != ship.id
-                    && o.is_alive()
-                    && o.freq != ship.freq
-                    && o.toggles & toggle::SAFETY == 0
-            })
-            .map(|o| Contact {
-                pos: px(o.pos),
-                vel: per_second(o.vel),
-            }),
-    );
-    shots.clear();
-    shots.extend(
-        world
-            .projectiles
-            .iter()
-            .filter(|p| p.freq != ship.freq)
-            .map(|p| Contact {
-                pos: px(p.pos),
-                vel: per_second(p.vel),
-            }),
-    );
-    let bullet_speed = s.bullet_speed as f32 / 10.0;
-    View {
-        tick: world.tick,
-        pos: px(ship.pos),
-        vel: per_second(ship.vel),
-        rotation: ship.rotation,
-        turn_rate: ship.stats.rotation,
-        top_speed: ship.stats.speed as f32 / 10.0,
-        bullet_speed,
-        bullet_range: bullet_speed * world.settings.bullet_alive_time as f32 / 100.0,
-        energy: ship.energy as f32 / (ship.stats.max_energy.max(1) as f32 * 1000.0),
-        enemies: &enemies[..],
-        shots: &shots[..],
-    }
-}
-
 /// Bot number `n`'s login. It presents itself as the current game client does:
 /// a SubSpace 1.34 login (0x09) answering security checks with the keyed exe
 /// checksum ([`oss_session::client::vie_keyed`], the browser client's profile),
@@ -1166,13 +1101,7 @@ fn start_bot(
     let now = driver.now_ms();
     let session = Session::with_negotiation(cfg, now, negotiation);
     let scripted = opts.host || opts.script.is_some();
-    let brain = scripted.then(|| {
-        let b = Brain::new(s.behaviour, s.points.clone(), s.range.unwrap_or(30));
-        match s.fire_delay_ms {
-            Some(ms) => b.with_fire_delay_ms(ms),
-            None => b,
-        }
-    });
+    let brain = scripted.then(|| s.flight().brain());
     let talk = scripted
         .then(|| Talk::new(s, now))
         .filter(|t| !t.is_quiet());

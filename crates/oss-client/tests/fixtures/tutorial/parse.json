@@ -873,6 +873,132 @@
      }
     ]
    }
+  },
+  {
+   "why": "acts not an object",
+   "script": {
+    "mentor": "Vex",
+    "acts": [
+     "CONTROLS"
+    ],
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "why": "acts key not a number",
+   "script": {
+    "mentor": "Vex",
+    "acts": {
+     "one": "CONTROLS"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "why": "acts key not an act of the steps",
+   "script": {
+    "mentor": "Vex",
+    "acts": {
+     "2": "CONTROLS"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "why": "act title not text",
+   "script": {
+    "mentor": "Vex",
+    "acts": {
+     "1": 5
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "why": "act title not plain ASCII",
+   "script": {
+    "mentor": "Vex",
+    "acts": {
+     "1": "CONTR\u00d6LS"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "why": "act title too long",
+   "script": {
+    "mentor": "Vex",
+    "acts": {
+     "1": "XXXXXXXXXXXXXXXXXXXXXXXXX"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
+      }
+     }
+    ]
+   }
   }
  ],
  "accepts": [
@@ -1004,6 +1130,27 @@
       "check": {
        "kind": "weapon",
        "weapon": "repel"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "why": "act titles, up to 24 characters",
+   "script": {
+    "mentor": "Vex",
+    "acts": {
+     "1": "XXXXXXXXXXXXXXXXXXXXXXXX"
+    },
+    "steps": [
+     {
+      "id": "a",
+      "act": 1,
+      "lines": [
+       "hi"
+      ],
+      "check": {
+       "kind": "none"
       }
      }
     ]

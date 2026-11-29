@@ -59,7 +59,6 @@ pub struct Script {
 }
 
 /// Most of each list a script may hold; anything past it is an error.
-pub const MAX_POINTS: usize = 64;
 pub const MAX_ANNOUNCEMENTS: usize = 10;
 pub const MAX_REPLIES: usize = 20;
 /// Longest line the bot will say.
@@ -82,6 +81,8 @@ pub fn speakable(text: &str) -> Option<String> {
 /// Reads a script. Errors name the line.
 pub fn parse(text: &str) -> Result<Script, String> {
     let mut s = Script::default();
+    // ship, behaviour, point, range and firedelay: read as the offline tutorial reads them
+    let mut flight = oss_brain::Flight::default();
     for (n, raw) in text.lines().enumerate() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -99,51 +100,12 @@ pub fn parse(text: &str) -> Result<Script, String> {
             "name" => s.name = Some(rest.to_string()).filter(|v| !v.is_empty()),
             "password" => s.password = Some(rest.to_string()),
             "arena" => s.arena = Some(rest.to_string()).filter(|v| !v.is_empty()),
-            "ship" => {
-                let v = num(rest, "ship")?;
-                if !(1..=8).contains(&v) {
-                    return Err(at("ship must be 1-8"));
-                }
-                s.ship = Some(v as u8 - 1);
-            }
             "freq" => {
                 let v = num(rest, "freq")?;
                 if !(0..=9999).contains(&v) {
                     return Err(at("freq must be 0-9999"));
                 }
                 s.freq = Some(v as i16);
-            }
-            "behaviour" | "behavior" => {
-                s.behaviour = Behaviour::from_name(rest)
-                    .ok_or_else(|| at("behaviour must be idle, patrol, sentry, fighter or swarm"))?
-            }
-            "point" => {
-                let mut it = rest.split_whitespace();
-                let (Some(x), Some(y), None) = (it.next(), it.next(), it.next()) else {
-                    return Err(at("point takes two numbers, x and y"));
-                };
-                let (x, y) = (num(x, "x")?, num(y, "y")?);
-                if !(0..1024).contains(&x) || !(0..1024).contains(&y) {
-                    return Err(at("points are tiles, 0-1023"));
-                }
-                if s.points.len() == MAX_POINTS {
-                    return Err(at("too many points"));
-                }
-                s.points.push((x as i32, y as i32));
-            }
-            "range" => {
-                let v = num(rest, "range")?;
-                if !(1..=200).contains(&v) {
-                    return Err(at("range must be 1-200 tiles"));
-                }
-                s.range = Some(v as i32);
-            }
-            "firedelay" => {
-                let v = num(rest, "firedelay")?;
-                if !(100..=5000).contains(&v) {
-                    return Err(at("firedelay must be 100-5000 milliseconds"));
-                }
-                s.fire_delay_ms = Some(v as u32);
             }
             // Bots once spared names ending in this; they now go by freq.
             "peers" => {}
@@ -188,10 +150,32 @@ pub fn parse(text: &str) -> Result<Script, String> {
                     s.replies.push((word.to_ascii_lowercase(), t));
                 }
             }
-            other => return Err(at(&format!("unknown setting {other:?}"))),
+            other => match flight.take(other, rest) {
+                Some(Ok(())) => {}
+                Some(Err(e)) => return Err(at(&e)),
+                None => return Err(at(&format!("unknown setting {other:?}"))),
+            },
         }
     }
+    s.ship = flight.ship;
+    s.behaviour = flight.behaviour;
+    s.points = flight.points;
+    s.range = flight.range;
+    s.fire_delay_ms = flight.fire_delay_ms;
     Ok(s)
+}
+
+impl Script {
+    /// The flying settings, for the brain ([`oss_brain::Flight::brain`]).
+    pub fn flight(&self) -> oss_brain::Flight {
+        oss_brain::Flight {
+            ship: self.ship,
+            behaviour: self.behaviour,
+            points: self.points.clone(),
+            range: self.range,
+            fire_delay_ms: self.fire_delay_ms,
+        }
+    }
 }
 
 #[cfg(test)]

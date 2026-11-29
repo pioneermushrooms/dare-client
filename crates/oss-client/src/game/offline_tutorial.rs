@@ -29,11 +29,9 @@
 use std::collections::{HashSet, VecDeque};
 use std::time::Duration;
 
-use oss_brain::{Behaviour, Brain, Contact, Nav, View};
+use oss_brain::{Brain, Flight, Nav};
 use oss_proto::ClientSettings;
-use oss_sim::{
-    ArenaSettings, Event, MapObject, Pos, Prize, ShipInput, ShipState, TileMap, VEL_SCALE, World,
-};
+use oss_sim::{ArenaSettings, Event, MapObject, Pos, Prize, ShipInput, TileMap, World};
 
 use super::tutorial::PREFIX;
 use super::tutorial_run::{TutorialEffect, TutorialEvent, TutorialRun};
@@ -52,16 +50,6 @@ const SAFE_SPOT: &str = "safe";
 const RENEWED_GRANT: &str = "Super";
 /// The cast's ship ids: the player keeps their own, the bots count up from here.
 const BOT_ID_BASE: u16 = 1000;
-
-/// The act titles the page puts over its step dots.
-fn act_title(act: i32) -> String {
-    match act {
-        1 => "CONTROLS".into(),
-        2 => "THE AMBUSH".into(),
-        3 => "OBJECTIVES".into(),
-        n => format!("ACT {n}"),
-    }
-}
 
 /// What the training needs, as the page hands it over (or `--tutorial` reads it).
 #[derive(Debug, Clone)]
@@ -301,41 +289,15 @@ struct Bot {
     brain: Brain,
 }
 
-/// The ship kind, brain and its settings a cast line's script asks for: the
-/// bot script's own keys (`ship`, `behaviour`, `point`, `range`, `firedelay`,
-/// as `oss-bot` reads them); anything else in it is the zone's and is skipped.
-fn brain_for(script: &str) -> (u8, Brain) {
-    let (mut ship, mut behaviour, mut points, mut range, mut delay) =
-        (0u8, Behaviour::Idle, Vec::new(), 30, None);
-    for line in script.lines() {
-        let line = line.trim();
-        let (key, rest) = line.split_once(' ').unwrap_or((line, ""));
-        let nums: Vec<i64> = rest
-            .split_whitespace()
-            .filter_map(|w| w.parse().ok())
-            .collect();
-        match (key, nums.as_slice()) {
-            ("end", _) => break,
-            ("ship", [n]) if (1..=8).contains(n) => ship = *n as u8 - 1,
-            ("behaviour" | "behavior", _) => {
-                behaviour = Behaviour::from_name(rest.trim()).unwrap_or(behaviour)
-            }
-            ("point", [x, y]) if (0..1024).contains(x) && (0..1024).contains(y) => {
-                points.push((*x as i32, *y as i32))
-            }
-            ("range", [n]) if (1..=200).contains(n) => range = *n as i32,
-            ("firedelay", [n]) if (100..=5000).contains(n) => delay = Some(*n as u32),
-            _ => {}
-        }
-    }
-    let brain = Brain::new(behaviour, points, range);
-    (
-        ship,
-        match delay {
-            Some(ms) => brain.with_fire_delay_ms(ms),
-            None => brain,
-        },
-    )
+/// The flying settings a cast line's script asks for, read by the bots' own
+/// reader ([`Flight::parse`]: `ship`, `behaviour`, `point`, `range`,
+/// `firedelay`; the zone's other keys are skipped). A script it refuses flies
+/// an idle Warbird, with a warning.
+fn flight_of(script: &str) -> Flight {
+    Flight::parse(script).unwrap_or_else(|e| {
+        log::warn!("tutorial: a cast script it can't read ({e}); the bot sits still");
+        Flight::default()
+    })
 }
 
 /// A cast role's team: the target and swarm are the player's enemies.
@@ -550,7 +512,13 @@ impl OfflineTutorial {
             return;
         };
         let of = self.script.steps.len();
-        let title = act_title(step.act);
+        // the script's title for the act, else its number
+        let title = self
+            .script
+            .acts
+            .get(&step.act)
+            .cloned()
+            .unwrap_or_else(|| format!("ACT {}", step.act));
         let mut keys: Vec<String> = Vec::new();
         let texts = step
             .objective
@@ -823,7 +791,7 @@ impl OfflineTutorial {
         for (slot, line) in wanted {
             if let Some(b) = self.bots.iter_mut().find(|b| b.slot == slot) {
                 if b.script != line.script {
-                    b.brain = brain_for(&line.script).1;
+                    b.brain = flight_of(&line.script).brain();
                     b.script = line.script.clone();
                 }
                 continue;
@@ -833,7 +801,8 @@ impl OfflineTutorial {
     }
 
     fn seat(&mut self, world: &mut World, slot: usize, line: &CastLine) {
-        let (ship, brain) = brain_for(&line.script);
+        let flight = flight_of(&line.script);
+        let (ship, brain) = (flight.ship.unwrap_or(0), flight.brain());
         let id = BOT_ID_BASE + slot as u16;
         let freq = team_of(&line.role);
         let nth = self.slots[slot].1;
@@ -895,7 +864,7 @@ impl OfflineTutorial {
             if !world.ships[i].is_alive() {
                 continue;
             }
-            let v = bot_view(world, i, &mut enemies, &mut shots);
+            let v = oss_brain::view(world, i, &mut enemies, &mut shots);
             if let Some(slot) = inputs.get_mut(i) {
                 *slot = bot.brain.think(&v, nav);
             }
@@ -978,7 +947,8 @@ impl OfflineTutorial {
         let p = ship.pos.pixels();
         let tile = (p.x.div_euclid(16), p.y.div_euclid(16));
         let energy = ship.energy_points();
-        let safe = ship.is_on(oss_sim::toggle::SAFETY);
+        // the tile, as the world sets the safety toggle from it (the toggle lags a warp by a tick)
+        let safe = world.map.tile_at_pixel(p.x, p.y) == oss_sim::tile::SAFE;
         let initial = world.settings.ships[ship.kind as usize % 8].initial_energy as i32;
         let radius = world.settings.ships[ship.kind as usize % 8].radius_pixels();
         let watch_energy = self
@@ -1056,6 +1026,8 @@ impl OfflineTutorial {
         self.seen = Seen::default();
         if let Some(safe) = self.script.spots.get(SAFE_SPOT).copied() {
             self.warp(world, safe);
+            // put there, not flown in: no EnteredSafe for it
+            self.seen.safe = world.map.get(safe.x, safe.y) == oss_sim::tile::SAFE;
         }
         if self.engine_off {
             self.engine_off = false;
@@ -1127,7 +1099,10 @@ impl OfflineTutorial {
         if !self.running() {
             return;
         }
-        self.seen = Seen::default();
+        self.seen = Seen {
+            safe: self.seen.safe,
+            ..Seen::default()
+        };
         if self.engine_off {
             // the new ship has neither the shutdown nor the act's prizes
             self.hold_engines(world);
@@ -1230,6 +1205,10 @@ impl OfflineTutorial {
 
     /// Train again: everything as it was at the start, then the first step.
     fn restart(&mut self, world: &mut World, now: Duration) {
+        // Fly or Leave has handed over to the zone: nothing to restart
+        if self.phase == Phase::Ended {
+            return;
+        }
         self.remove_all_bots(world);
         let me = self.me;
         world.remove_ship(me);
@@ -1282,67 +1261,10 @@ impl OfflineTutorial {
     }
 }
 
-/// What a bot's brain sees: its ship, the ships it may fight (alive, on
-/// another freq, out of safe zones) and the shots from other freqs. As
-/// `oss-bot` builds it.
-fn bot_view<'a>(
-    world: &World,
-    me: usize,
-    enemies: &'a mut Vec<Contact>,
-    shots: &'a mut Vec<Contact>,
-) -> View<'a> {
-    let per_second = |v: oss_sim::Vel| {
-        let k = VEL_SCALE as f32 * 10.0;
-        (v.x as f32 / k, v.y as f32 / k)
-    };
-    let ship = &world.ships[me];
-    let s = &world.settings.ships[ship.kind as usize % 8];
-    enemies.clear();
-    enemies.extend(
-        world
-            .ships
-            .iter()
-            .filter(|o| {
-                o.id != ship.id
-                    && matches!(o.state, ShipState::Alive)
-                    && o.freq != ship.freq
-                    && !o.is_on(oss_sim::toggle::SAFETY)
-            })
-            .map(|o| Contact {
-                pos: o.pos.to_f32(),
-                vel: per_second(o.vel),
-            }),
-    );
-    shots.clear();
-    shots.extend(
-        world
-            .projectiles
-            .iter()
-            .filter(|p| p.freq != ship.freq)
-            .map(|p| Contact {
-                pos: p.pos.to_f32(),
-                vel: per_second(p.vel),
-            }),
-    );
-    let bullet_speed = s.bullet_speed as f32 / 10.0;
-    View {
-        tick: world.tick,
-        pos: ship.pos.to_f32(),
-        vel: per_second(ship.vel),
-        rotation: ship.rotation,
-        turn_rate: ship.stats.rotation,
-        top_speed: ship.stats.speed as f32 / 10.0,
-        bullet_speed,
-        bullet_range: bullet_speed * world.settings.bullet_alive_time as f32 / 100.0,
-        energy: ship.energy as f32 / (ship.stats.max_energy.max(1) as f32 * 1000.0),
-        enemies: &enemies[..],
-        shots: &shots[..],
-    }
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use oss_sim::ShipState;
 
     fn fixture(path: &str) -> Vec<u8> {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
@@ -1738,6 +1660,81 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_respawn_put_in_the_safe_zone_is_not_flying_into_it() {
+        let (mut world, mut t) = setup();
+        t.start(&mut world, secs(0.0));
+        let mut clock = 0.0;
+        skip_to(&mut world, &mut t, "safezone", &mut clock);
+        let pos = world.ships[0].pos;
+        let died = Event::ShipKilled {
+            ship: ME,
+            killer: BOT_ID_BASE,
+            pos,
+        };
+        t.after_tick(&mut world, &[died], secs(clock));
+        world.ships[0].state = ShipState::Dead {
+            respawn_tick: world.tick,
+        };
+        world.respawn(0);
+        t.after_tick(
+            &mut world,
+            &[Event::Respawned { ship: ME }],
+            secs(clock + 1.0),
+        );
+        for i in 0..20 {
+            let events = world.step(&[]);
+            t.after_tick(&mut world, &events, secs(clock + 1.0 + i as f32 / 100.0));
+        }
+        assert!(world.ships[0].is_on(oss_sim::toggle::SAFETY));
+        assert_eq!(
+            t.step_index(),
+            step_named(&t, "safezone"),
+            "not by the warp"
+        );
+        // flying out and back in does count
+        let at = |world: &mut World, x: i32, y: i32| {
+            world.ships[0].pos = Pos::from_pixels(x * 16 + 8, y * 16 + 8);
+            world.ships[0].vel = Default::default();
+        };
+        at(&mut world, 520, 520);
+        let events = world.step(&[]);
+        t.after_tick(&mut world, &events, secs(clock + 2.0));
+        at(&mut world, 570, 450);
+        let events = world.step(&[]);
+        t.after_tick(&mut world, &events, secs(clock + 3.0));
+        assert_eq!(t.step_index(), step_named(&t, "green"));
+    }
+
+    #[test]
+    fn again_after_fly_or_leave_does_nothing() {
+        let (mut world, mut t) = setup();
+        t.start(&mut world, secs(0.0));
+        t.command(Command::Fly, &mut world, secs(1.0));
+        t.take_out();
+        t.command(Command::Again, &mut world, secs(2.0));
+        assert!(t.take_out().is_empty());
+        assert!(!t.active());
+    }
+
+    #[test]
+    fn act_titles_come_from_the_script() {
+        let mut f = files();
+        assert_eq!(
+            f.script.acts.get(&2).map(String::as_str),
+            Some("THE AMBUSH")
+        );
+        f.script.acts.remove(&1);
+        let (mut world, _, _) = training_world(&f, ME, 7).unwrap();
+        let mut t = OfflineTutorial::new(&f, ME);
+        t.start(&mut world, secs(0.0));
+        assert_eq!(
+            hints(&t.take_out())[0],
+            "~tut~ steps 1 20 ACT 1",
+            "untitled: its number"
+        );
+    }
+
+    #[test]
     fn the_flag_is_picked_up_carried_home_and_put_back() {
         let (mut world, mut t) = setup();
         t.start(&mut world, secs(0.0));
@@ -1889,10 +1886,28 @@ pub(crate) mod tests {
 
     #[test]
     fn cast_scripts_read_as_the_bot_reads_them() {
-        let (ship, _) = brain_for("ship 2\nbehaviour swarm\nrange 12\nfiredelay 250");
-        assert_eq!(ship, 1);
-        let (ship, _) = brain_for("ship 1\nbehaviour idle");
-        assert_eq!(ship, 0);
+        // the shipped casts: ship, behaviour, range and fire delay as the bot reads them
+        let script = files().script;
+        let line = |id: &str| {
+            let step = script.steps.iter().find(|s| s.id == id).unwrap();
+            flight_of(&step.cast[0].script)
+        };
+        let swarm = line("ambush");
+        assert_eq!(swarm.ship, Some(1));
+        assert_eq!(swarm.behaviour, oss_brain::Behaviour::Swarm);
+        assert_eq!((swarm.range, swarm.fire_delay_ms), (Some(12), Some(250)));
+        let target = line("shoot");
+        assert_eq!(target.ship, Some(1));
+        assert_eq!(target.behaviour, oss_brain::Behaviour::Patrol);
+        assert_eq!(target.points, vec![(458, 506)]);
+        assert_eq!((target.range, target.fire_delay_ms), (None, None));
+        let mate = line("chat");
+        assert_eq!(
+            (mate.ship, mate.behaviour),
+            (Some(0), oss_brain::Behaviour::Idle)
+        );
+        // a script the bot would refuse flies nothing
+        assert_eq!(flight_of("ship 9"), Flight::default());
         assert_eq!(prize_named("Shield"), Some(Prize::Shields));
         assert_eq!(prize_named("repel"), Some(Prize::Repel));
         assert_eq!(prize_named("SUPER"), Some(Prize::Super));

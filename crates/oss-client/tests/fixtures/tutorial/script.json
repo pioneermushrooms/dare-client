@@ -1,5 +1,6 @@
 {
   "mentor": "Vex",
+  "acts": {"1": "CONTROLS", "2": "THE AMBUSH", "3": "OBJECTIVES"},
   "continuumKeys": {"gun": "Ctrl", "bomb": "Tab", "repel": "Shift+Ctrl", "afterburner": "Shift", "left": "Left", "right": "Right", "forward": "Up", "backward": "Down"},
   "spots": {"beacon": "450 512", "target": "458 506", "base": "450 452", "flag": "450 440", "safe": "570 450", "ball": "560 585", "home": "450 556"},
   "steps": [
