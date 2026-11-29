@@ -171,6 +171,16 @@ impl Balls {
         self.carrying.map(|c| c.0)
     }
 
+    /// Every ball counts as just reported at `now`: for a host with no zone
+    /// (the offline training), which is the balls' authority and so never lets
+    /// them go stale (`Soccer:BallBlankDelay`), as a zone's regular position
+    /// reports keep them fresh.
+    pub fn heard_now(&mut self, now: u32) {
+        for b in self.balls.iter_mut().flatten() {
+            b.last_report = now;
+        }
+    }
+
     /// Applies S2C `0x2E` at server tick `now`. `carrier` gives a player's team and
     /// ship; `solid` says whether a tile blocks the ball for a team.
     #[allow(clippy::too_many_arguments)]

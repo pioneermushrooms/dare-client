@@ -50,6 +50,18 @@ const SAFE_SPOT: &str = "safe";
 const RENEWED_GRANT: &str = "Super";
 /// The cast's ship ids: the player keeps their own, the bots count up from here.
 const BOT_ID_BASE: u16 = 1000;
+/// How often the next row of bricks goes into the base door while the fight has
+/// the engines off (the zone's `DoorRenew`). Bricks last the arena's
+/// `Brick:BrickTime` (5 s): longer than this, so one row is always up, and
+/// shorter than the rows times this, so a row is gone before its next drop (a
+/// brick is never put on a brick). The door is open again within `BrickTime` of
+/// the fight's end, or of a respawn.
+pub const DOOR_RENEW: Duration = Duration::from_secs(3);
+/// Rows between the player's stop tile and the door's bricks: a Warbird clears
+/// them by a tile (the zone's `TutorialDoor.Clearance`).
+const DOOR_CLEARANCE: i32 = 3;
+/// The enemies' freq: the swarm's, and the door's bricks.
+const ENEMY_FREQ: u16 = 1;
 
 /// What the training needs, as the page hands it over (or `--tutorial` reads it).
 #[derive(Debug, Clone)]
@@ -354,6 +366,30 @@ fn placeholders(text: &str) -> Vec<String> {
     out
 }
 
+/// Where the ambush stops the player: their own tile, unless that is in the
+/// doorway or outside it (the reach check takes the door rows), then just inside
+/// the door in the same column, kept between the door's posts (the zone's
+/// `TutorialDoor.StopAt`).
+fn stop_at(at: TileSpot, (from, to): (TileSpot, TileSpot)) -> TileSpot {
+    let inside_y = from.y - DOOR_CLEARANCE;
+    if at.y <= inside_y {
+        at
+    } else {
+        TileSpot {
+            x: at.x.clamp(from.x, to.x),
+            y: inside_y,
+        }
+    }
+}
+
+/// The brick of the door's `drop`-th drop (0 first): one row of the door, across
+/// its columns, the rows taking turns (the zone's `TutorialDoor.Brick`).
+fn door_brick((from, to): (TileSpot, TileSpot), drop: u32) -> (TileSpot, TileSpot) {
+    let rows = (to.y - from.y + 1).max(1) as u32;
+    let y = from.y + (drop % rows) as i32;
+    (TileSpot { x: from.x, y }, TileSpot { x: to.x, y })
+}
+
 /// The player's last reading, to send only what changed.
 #[derive(Debug, Clone, Copy, Default)]
 struct Seen {
@@ -377,6 +413,10 @@ pub struct OfflineTutorial {
     /// A death this act lifted the shutdown: it stays lifted for the act.
     no_shutdown_act: Option<i32>,
     super_renew_at: Duration,
+    /// When the next brick goes into the base door (while the engines are off),
+    /// and how many have.
+    door_renew_at: Duration,
+    door_drops: u32,
     countdown_ends: Option<Duration>,
     /// The run is done; the last lines are showing.
     finishing: bool,
@@ -587,6 +627,7 @@ impl OfflineTutorial {
                     if !self.engine_off {
                         self.engine_off = true;
                         self.hold_engines(world);
+                        self.stop_and_shut_door(world, now);
                     }
                 }
                 TutorialEffect::EngineOn => self.engine_off = false,
@@ -716,6 +757,46 @@ impl OfflineTutorial {
         if ship.is_alive() {
             ship.shutdown_end_tick = oss_sim::ship::later(ship.shutdown_end_tick, until);
         }
+    }
+
+    /// The engines just died (the ambush): the player is stopped dead where they
+    /// are (from the doorway, just inside it) and the door is bricked shut, so
+    /// momentum can't carry them off the walls and out of the base. The zone does
+    /// this with a WarpTo to the player's own tile, which shows no warp.
+    fn stop_and_shut_door(&mut self, world: &mut World, now: Duration) {
+        let Some((from, to)) = self.script.door_wall else {
+            return;
+        };
+        if let Some(i) = self.me_index(world)
+            && world.ships[i].is_alive()
+        {
+            let ship = &mut world.ships[i];
+            let p = ship.pos.pixels();
+            let at = stop_at(
+                TileSpot {
+                    x: p.x.div_euclid(16),
+                    y: p.y.div_euclid(16),
+                },
+                (from, to),
+            );
+            ship.pos = Pos::from_pixels(at.x * 16 + 8, at.y * 16 + 8);
+            ship.prev_pos = ship.pos;
+            ship.vel = Default::default();
+        }
+        self.shut_door(world, now);
+    }
+
+    /// Drops an enemy-freq brick across the base door: the next row, the rows
+    /// taking turns (again every [`DOOR_RENEW`] while the engines are off).
+    fn shut_door(&mut self, world: &mut World, now: Duration) {
+        self.door_renew_at = now + DOOR_RENEW;
+        let Some(wall) = self.script.door_wall else {
+            return;
+        };
+        let (from, to) = door_brick(wall, self.door_drops);
+        self.door_drops = self.door_drops.wrapping_add(1);
+        let start = world.tick;
+        world.place_server_brick((from.x, from.y), (to.x, to.y), ENEMY_FREQ, start);
     }
 
     fn warp(&mut self, world: &mut World, to: TileSpot) {
@@ -932,6 +1013,12 @@ impl OfflineTutorial {
         self.read_player(world, now);
         if self.engine_off {
             self.hold_engines(world);
+            let alive = self
+                .me_index(world)
+                .is_some_and(|i| world.ships[i].is_alive());
+            if alive && now >= self.door_renew_at {
+                self.shut_door(world, now);
+            }
         }
     }
 
@@ -1241,6 +1328,8 @@ impl OfflineTutorial {
             engine_off: false,
             no_shutdown_act: None,
             super_renew_at: Duration::ZERO,
+            door_renew_at: Duration::ZERO,
+            door_drops: 0,
             countdown_ends: None,
             finishing: false,
             bots: Vec::new(),
@@ -1608,6 +1697,103 @@ pub(crate) mod tests {
             assert_eq!(world.ships[0].vel, Default::default(), "tick {i}");
         }
         assert_eq!(world.ships[0].pos, held);
+    }
+
+    /// The door's bricks up now: (x, y) of each, freq 1's only.
+    fn door_bricks(world: &World, t: &OfflineTutorial) -> Vec<(i32, i32)> {
+        let (from, to) = t.script.door_wall.expect("the shipped door");
+        let mut v: Vec<(i32, i32)> = world
+            .bricks()
+            .filter(|(p, b)| {
+                b.freq == 1 && (from.x..=to.x).contains(&p.0) && (from.y..=to.y).contains(&p.1)
+            })
+            .map(|(p, _)| *p)
+            .collect();
+        v.sort();
+        v
+    }
+
+    fn row(y: i32) -> Vec<(i32, i32)> {
+        (447..=453).map(|x| (x, y)).collect()
+    }
+
+    /// Runs the world `ticks` ticks (no keys) from `from` seconds, the training watching.
+    fn run_ticks(world: &mut World, t: &mut OfflineTutorial, from: f32, ticks: u32) -> f32 {
+        let mut clock = from;
+        for _ in 0..ticks {
+            let events = world.step(&[]);
+            clock += 0.01;
+            t.after_tick(world, &events, secs(clock));
+        }
+        clock
+    }
+
+    #[test]
+    fn the_ambush_stops_the_player_and_bricks_the_door_until_the_fight_ends() {
+        let (mut world, mut t) = setup();
+        t.start(&mut world, secs(0.0));
+        let mut clock = 0.0;
+        skip_to(&mut world, &mut t, "mission", &mut clock);
+        assert!(door_bricks(&world, &t).is_empty());
+        // flying in fast, still in the doorway as the base is reached
+        world.ships[0].pos = Pos::from_pixels(450 * 16 + 8, 457 * 16 + 8);
+        world.ships[0].prev_pos = world.ships[0].pos;
+        world.ships[0].vel = oss_sim::Vel::from_wire(0, -3000);
+        t.take_out();
+        t.after_tick(&mut world, &[], secs(clock + 1.0));
+        assert_eq!(t.step_index(), step_named(&t, "ambush"));
+        // stopped dead, just inside the door (the rows above it, a Warbird clear of the bricks)
+        assert_eq!(world.ships[0].vel, Default::default());
+        let p = world.ships[0].pos.pixels();
+        assert_eq!((p.x / 16, p.y / 16), (450, 455));
+        // no warp effect: the zone's stop is a silent WarpTo
+        assert!(
+            !t.take_out()
+                .iter()
+                .any(|o| matches!(o, Out::Events(e) if e.iter().any(|e| matches!(e, Event::Warped { .. })))),
+        );
+        // the door's first row is bricked on the enemy freq
+        assert_eq!(door_bricks(&world, &t), row(458));
+        // the other row 3 s on, while the first is still up (bricks last 5 s)
+        let c = run_ticks(&mut world, &mut t, clock + 1.0, 310);
+        let mut both = [row(458), row(459)].concat();
+        both.sort();
+        assert_eq!(door_bricks(&world, &t), both);
+        // still shut 20 s into the fight
+        let c = run_ticks(&mut world, &mut t, c, 2000);
+        assert!(!door_bricks(&world, &t).is_empty(), "shut through the fight");
+        // the fight over: open again within 5 s
+        let mut c = c;
+        skip_to(&mut world, &mut t, "flag", &mut c);
+        assert!(!t.engine_off);
+        run_ticks(&mut world, &mut t, c, 510);
+        assert!(door_bricks(&world, &t).is_empty(), "open again");
+    }
+
+    #[test]
+    fn a_respawn_in_the_fight_opens_the_door() {
+        let (mut world, mut t) = setup();
+        t.start(&mut world, secs(0.0));
+        let mut clock = 0.0;
+        skip_to(&mut world, &mut t, "ambush", &mut clock);
+        assert!(!door_bricks(&world, &t).is_empty());
+        let pos = world.ships[0].pos;
+        t.after_tick(
+            &mut world,
+            &[Event::ShipKilled {
+                ship: ME,
+                killer: BOT_ID_BASE,
+                pos,
+            }],
+            secs(clock),
+        );
+        world.ships[0].state = ShipState::Dead {
+            respawn_tick: world.tick,
+        };
+        world.respawn(0);
+        t.after_tick(&mut world, &[Event::Respawned { ship: ME }], secs(clock + 0.1));
+        run_ticks(&mut world, &mut t, clock + 0.1, 510);
+        assert!(door_bricks(&world, &t).is_empty(), "open within 5 s of the respawn");
     }
 
     #[test]
