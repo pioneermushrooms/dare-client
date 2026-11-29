@@ -26,8 +26,10 @@ use super::input::{Action, Bindings};
 /// What every hint line starts with.
 pub const PREFIX: &str = "~tut~ ";
 
-/// Tells the zone, on entering an arena, that this client shows hint lines.
-pub const CLIENT_COMMAND: &str = "?tutorialclient";
+/// Tells the zone, on entering an arena, that this client shows hint lines and
+/// can run the training offline: the zone then answers `?tutorial` with
+/// [`Hint::Offline`] rather than a run of its own.
+pub const CLIENT_COMMAND: &str = "?tutorialclient offline";
 
 /// A part of the HUD the tutorial uncovers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -103,6 +105,9 @@ pub enum Hint {
     Welcome,
     /// Offline training: the run is over and the page shows its end card.
     Finished,
+    /// The zone asks the page to start the offline training (its answer to
+    /// `?tutorial` from a client that can run it). The page's.
+    Offline,
 }
 
 /// Tiles across (and down) a map.
@@ -161,6 +166,7 @@ pub fn parse_hint(text: &str) -> Option<Hint> {
         )),
         "welcome" if rest.is_empty() => Some(Hint::Welcome),
         "finished" if rest.is_empty() => Some(Hint::Finished),
+        "offline" if rest.is_empty() => Some(Hint::Offline),
         _ => None,
     }
 }
@@ -190,13 +196,16 @@ pub fn log_or_hint(
 /// Longest arena name the page may ask to go to (the server's own limit is 15).
 const MAX_ARENA: usize = 16;
 
-/// The only lines the page may hand the game: `?skip`, `?leave`, `?tutorial`
-/// and `?go <arena>` for the zone, and the offline training's buttons `skip`,
-/// `leave`, `again` and `fly`. Anything else is `None`.
+/// The only lines the page may hand the game: `?skip`, `?leave`, `?tutorial`,
+/// `?tutorial done` (the offline training was finished or skipped while signed
+/// out, so the zone records it once the pilot is in) and `?go <arena>` for the
+/// zone, and the offline training's buttons `skip`, `leave`, `again` and `fly`.
+/// Anything else is `None`.
 pub fn accept_command(cmd: &str) -> Option<String> {
     let cmd = cmd.trim();
     match cmd {
-        "?skip" | "?leave" | "?tutorial" | "skip" | "leave" | "again" | "fly" => {
+        "?skip" | "?leave" | "?tutorial" | "?tutorial done" | "skip" | "leave" | "again"
+        | "fly" => {
             return Some(cmd.to_string());
         }
         _ => {}
@@ -234,7 +243,7 @@ static KEYS: Mutex<Option<Bindings>> = Mutex::new(None);
 pub fn queue_command(cmd: &str) -> Result<(), String> {
     let line = accept_command(cmd).ok_or_else(|| {
         format!(
-            "{cmd:?} is not a tutorial command (?skip, ?leave, ?tutorial, ?go <arena>, skip, leave, again or fly)"
+            "{cmd:?} is not a tutorial command (?skip, ?leave, ?tutorial, ?tutorial done, ?go <arena>, skip, leave, again or fly)"
         )
     })?;
     COMMANDS
@@ -330,6 +339,21 @@ mod tests {
             parse_hint("~tut~ end none"),
             Some(Hint::End { list: false })
         );
+    }
+
+    #[test]
+    fn tutorial_reads_the_zones_ask_to_train_offline() {
+        assert_eq!(parse_hint("~tut~ offline"), Some(Hint::Offline));
+        assert_eq!(parse_hint("~tut~ offline now"), None);
+        assert_eq!(parse_hint("~tut~ welcome"), Some(Hint::Welcome));
+        assert_eq!(parse_hint("~tut~ finished"), Some(Hint::Finished));
+    }
+
+    #[test]
+    fn the_browser_says_it_can_train_offline() {
+        // the zone's capability token (TutorialHint.CapOffline): only such a
+        // client gets `~tut~ offline` for `?tutorial`
+        assert_eq!(CLIENT_COMMAND, "?tutorialclient offline");
     }
 
     #[test]
@@ -469,6 +493,7 @@ mod tests {
             "?skip",
             "?leave",
             "?tutorial",
+            "?tutorial done",
             "?go 0",
             "?go duel2",
             "?go #mine",
@@ -484,6 +509,7 @@ mod tests {
             "?go duel;?kill",
             "?go abcdefghijklmnopq",
             "?tutorial swarm",
+            "?tutorial done now",
             "?skipall",
             "?SKIP",
             "hello",

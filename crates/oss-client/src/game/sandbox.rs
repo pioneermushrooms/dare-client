@@ -849,6 +849,8 @@ impl Sandbox {
             }
             Some(Hint::Keys(keys)) => log::debug!("tutorial keys: {keys:?}"),
             Some(Hint::Welcome) => log::debug!("tutorial welcome"),
+            // the page reloads into the offline training
+            Some(Hint::Offline) => log::debug!("tutorial: the zone asks for the offline training"),
             Some(Hint::Finished) => {
                 log::debug!("tutorial finished");
                 self.waypoint = None;
@@ -864,9 +866,10 @@ impl Sandbox {
         crate::web::tutorial_hint(line);
     }
 
-    /// Browser play shows the zone's tutorial on the page, so the zone is told so
-    /// on every arena entry; the desktop build doesn't say it, and gets the zone's
-    /// LVZ version instead.
+    /// Browser play shows the zone's tutorial on the page, and can run the
+    /// training offline, so the zone is told so on every arena entry
+    /// (`?tutorialclient offline`); the desktop build doesn't say it, and gets
+    /// the zone's LVZ version instead.
     fn announce_tutorial_client(&mut self) {
         if cfg!(target_arch = "wasm32") && self.online() && !self.is_replay() {
             self.send_chat_line(tutorial::CLIENT_COMMAND);

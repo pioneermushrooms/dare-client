@@ -523,6 +523,43 @@ function guestPassword() {
   try { if (localStorage.getItem(TUTORIAL_DONE_KEY)) return "guest:done"; } catch {}
   return "guest";
 }
+// The offline training was finished or skipped while signed out (or the site couldn't record it):
+// the next pilot to fly in with an account tells the zone, which records it (?tutorial done).
+const TUTORIAL_UNRECORDED_KEY = "dare.tutorial.unrecorded";
+function tellZoneTrainingDone(name) {
+  if (name === "guest") return; // the guest:done password says it
+  try {
+    if (!localStorage.getItem(TUTORIAL_UNRECORDED_KEY)) return;
+    game.tutorial_command("?tutorial done"); // sent once the pilot is in the arena
+    localStorage.removeItem(TUTORIAL_UNRECORDED_KEY);
+  } catch (error) {
+    console.warn(`tutorial: ${error?.message ?? error}`);
+  }
+}
+
+// ---- the offline training -----------------------------------------------------------------
+// The page's tutorial (the site's tutorial.js) decides, when Play is pressed, whether this pilot
+// is new: globalThis.foundationTrainingGate resolves "train" once it has started the training
+// itself (with dareStartTraining below), or "play" to carry on into the zone as ever.
+// dareStartTraining plays the training in the game with no zone: the tutorial's script
+// (/tutorial/script.json, text), its map (/tutorial/training.lvl, bytes) and settings
+// (/tutorial/settings.json, text). The game opens no connection; the page reloads to fly after.
+globalThis.dareStartTraining = async (script, level, settings) => {
+  showProgress = true;
+  if (!game) progress(percent);
+  await loadGame();
+  const name = me ?? "guest";
+  try {
+    showGame();
+    startReport(name, "training (offline)");
+    keepSettings(name);
+    game.start_offline_tutorial(String(script), level, String(settings), localSettings(name));
+  } catch (error) {
+    entry.hidden = false;
+    document.body.classList.remove("playing");
+    throw error;
+  }
+};
 
 // ---- Enter --------------------------------------------------------------------------------
 let loading = null; // the game's download and start-up, begun once the page has loaded
@@ -569,6 +606,10 @@ async function play() {
   button.disabled = true;
   say("");
   try {
+    // a newcomer first sees the page's welcome card, and may train offline instead
+    let gate = "play";
+    try { gate = (await globalThis.foundationTrainingGate?.()) ?? "play"; } catch (error) { console.warn(`tutorial: ${error?.message ?? error}`); }
+    if (gate === "train") return;
     const loaded = showLoading();
     loaded.catch(() => {});
     if (!me) await askToSignIn();
@@ -614,28 +655,34 @@ function keepSettings(name) {
   };
 }
 
+// The page gives way to the game's canvas (which takes the keyboard), and its sounds follow.
+function showGame() {
+  entry.hidden = true;
+  document.body.classList.add("playing");
+  const observer = new MutationObserver(() => {
+    const canvas = document.querySelector("body > canvas"); // the game's (the page has others)
+    if (canvas) {
+      canvas.tabIndex = 0;
+      canvas.focus();
+      observer.disconnect();
+    }
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  // The sounds once the pilot is in the arena, so they don't slow the map's download.
+  const stage = globalThis.dareLoadingStage;
+  globalThis.dareLoadingStage = (step, ...rest) => {
+    if (step === "playing") sounds ??= loadSounds();
+    return stage?.(step, ...rest);
+  };
+  setTimeout(() => { sounds ??= loadSounds(); }, 30000); // (a game that never says)
+}
+
 function enter(name, pass, arena, settings) {
   try {
-    entry.hidden = true;
-    document.body.classList.add("playing");
-    const observer = new MutationObserver(() => {
-      const canvas = document.querySelector("body > canvas"); // the game's (the page has others)
-      if (canvas) {
-        canvas.tabIndex = 0;
-        canvas.focus();
-        observer.disconnect();
-      }
-    });
-    observer.observe(document.body, { childList: true, subtree: true });
+    showGame();
     startReport(name, arena);
-    // The sounds once the pilot is in the arena, so they don't slow the map's download.
-    const stage = globalThis.dareLoadingStage;
-    globalThis.dareLoadingStage = (step, ...rest) => {
-      if (step === "playing") sounds ??= loadSounds();
-      return stage?.(step, ...rest);
-    };
-    setTimeout(() => { sounds ??= loadSounds(); }, 30000); // (a game that never says)
     keepSettings(name);
+    tellZoneTrainingDone(name);
     game.start_dare_in(name, pass, arena, settings, localSettings(name));
   } catch (error) {
     entry.hidden = false;

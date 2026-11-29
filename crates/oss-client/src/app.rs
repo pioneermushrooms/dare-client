@@ -1478,6 +1478,11 @@ impl App {
                 };
                 match built {
                     Ok(mut s) => {
+                        // the page's loader opens onto the training as onto an arena
+                        #[cfg(target_arch = "wasm32")]
+                        if matches!(self.options.mode, Mode::Tutorial(_)) {
+                            crate::web::loading_stage("playing", "", 100);
+                        }
                         s.aim_bot = self.options.autopilot;
                         s.scripted = self.options.send.clone();
                         s.open_settings = self.options.open_settings;
