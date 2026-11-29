@@ -306,6 +306,121 @@ pub fn draw_reveals(s: &mut Sandbox, c: &Canvas, r: &mut Renderer) {
     }
 }
 
+/// The tutorial's waypoint colours: amber with a red edge, as its LVZ arrows.
+const WAYPOINT_AMBER: [f32; 4] = [1.0, 0.69, 0.0, 1.0];
+const WAYPOINT_RED: [f32; 4] = [0.85, 0.1, 0.05, 1.0];
+/// How far in from the screen's edge the waypoint arrow stays, in interface pixels.
+const WAYPOINT_MARGIN: f32 = 28.0;
+
+/// The arrow at the screen's edge that points at an off-screen waypoint.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct EdgeArrow {
+    /// Where its middle goes, from the screen's top-left.
+    pub x: f32,
+    pub y: f32,
+    /// Which way it points, in radians: 0 is east, and y grows down the screen.
+    pub angle: f32,
+}
+
+/// Where the arrow pointing at `to` goes on a screen `view` across and down,
+/// centred on `from`, all in the same pixels: on the line from the centre
+/// towards `to`, kept `margin` in from the edges. `None` while `to` is on
+/// screen, where a marker shows the spot instead.
+pub(super) fn edge_arrow(
+    view: (f32, f32),
+    from: (f32, f32),
+    to: (f32, f32),
+    margin: f32,
+) -> Option<EdgeArrow> {
+    let (half_w, half_h) = (view.0 / 2.0, view.1 / 2.0);
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+    if dx.abs() <= half_w && dy.abs() <= half_h {
+        return None;
+    }
+    let (in_w, in_h) = ((half_w - margin).max(0.0), (half_h - margin).max(0.0));
+    // Off screen, so at least one of the two is finite; `min` drops a NaN.
+    let t = (in_w / dx.abs()).min(in_h / dy.abs());
+    Some(EdgeArrow {
+        x: half_w + dx * t,
+        y: half_h + dy * t,
+        angle: dy.atan2(dx),
+    })
+}
+
+/// The zone's tutorial waypoint, over the world: a chevron at the screen's edge
+/// pointing at the spot while it is off screen, a pulsing marker on it once it
+/// is on screen. `c` is the world's canvas, `ui` the interface's.
+pub fn draw_waypoint(s: &Sandbox, c: &Canvas, ui: &Canvas, r: &mut Renderer) {
+    let Some((tx, ty)) = s.waypoint else {
+        return;
+    };
+    let to = (f32::from(tx) * 16.0 + 8.0, f32::from(ty) * 16.0 + 8.0);
+    // World-canvas pixels to interface pixels.
+    let k = c.scale / ui.scale;
+    let pulse = 0.5 + 0.5 * (s.clock * std::f32::consts::TAU * 1.2).sin();
+    match edge_arrow((c.view_w, c.view_h), c.cam, to, WAYPOINT_MARGIN / k) {
+        Some(a) => chevron(ui, r, a.x * k, a.y * k, a.angle, 18.0 + 3.0 * pulse),
+        None => {
+            let (wx, wy) = c.world_to_ui(to.0, to.1);
+            let (x, y) = (wx * k, wy * k);
+            let half = 10.0 + 4.0 * pulse;
+            let a = 0.6 + 0.4 * pulse;
+            let red = [WAYPOINT_RED[0], WAYPOINT_RED[1], WAYPOINT_RED[2], a];
+            let amber = [WAYPOINT_AMBER[0], WAYPOINT_AMBER[1], WAYPOINT_AMBER[2], a];
+            outline(
+                ui,
+                r,
+                x - half - 1.0,
+                y - half - 1.0,
+                2.0 * half + 2.0,
+                2.0 * half + 2.0,
+                4.0,
+                red,
+            );
+            outline(
+                ui,
+                r,
+                x - half,
+                y - half,
+                2.0 * half,
+                2.0 * half,
+                2.0,
+                amber,
+            );
+        }
+    }
+}
+
+/// A chevron `size` long with its middle at `(x, y)`, pointing `angle` (see
+/// [`EdgeArrow`]): amber, edged in red.
+fn chevron(c: &Canvas, r: &mut Renderer, x: f32, y: f32, angle: f32, size: f32) {
+    let (ux, uy) = (angle.cos(), angle.sin());
+    let (nx, ny) = (-uy, ux);
+    let half = size / 2.0;
+    let tip = (x + ux * half, y + uy * half);
+    let back = (x - ux * half, y - uy * half);
+    let spread = size * 0.6;
+    let wings = [
+        (back.0 + nx * spread, back.1 + ny * spread),
+        (back.0 - nx * spread, back.1 - ny * spread),
+    ];
+    for (thick, rgba) in [(6.0, WAYPOINT_RED), (3.0, WAYPOINT_AMBER)] {
+        for wing in wings {
+            stroke(c, r, wing, tip, thick, rgba);
+        }
+    }
+}
+
+/// A line from `a` to `b`, `thick` across, as a run of small squares.
+fn stroke(c: &Canvas, r: &mut Renderer, a: (f32, f32), b: (f32, f32), thick: f32, rgba: [f32; 4]) {
+    let steps = (b.0 - a.0).hypot(b.1 - a.1).ceil().max(1.0) as usize;
+    for i in 0..=steps {
+        let t = i as f32 / steps as f32;
+        let (x, y) = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+        c.rect(r, x - thick / 2.0, y - thick / 2.0, thick, thick, rgba);
+    }
+}
+
 /// A rectangle's border, `t` thick, inside `(x, y, w, h)`.
 #[allow(clippy::too_many_arguments)]
 fn outline(c: &Canvas, r: &mut Renderer, x: f32, y: f32, w: f32, h: f32, t: f32, rgba: [f32; 4]) {
@@ -775,6 +890,16 @@ fn draw_radar(s: &mut Sandbox, c: &Canvas, r: &mut Renderer) {
             }
         }
     }
+    // The tutorial's waypoint, over everything else: amber, edged in red.
+    if let Some((tx, ty)) = s.waypoint {
+        let (px, py) = (f32::from(tx) * 16.0 + 8.0, f32::from(ty) * 16.0 + 8.0);
+        let (rx, ry) = ((to_radar(px) - min_x) / k, (to_radar(py) - min_y) / k);
+        if rx >= 1.0 && ry >= 1.0 && rx < dim - 3.0 && ry < dim - 3.0 {
+            let (x, y) = (x0 + rx.floor(), y0 + ry.floor());
+            c.rect(r, x - 1.0, y - 1.0, 4.0, 4.0, WAYPOINT_RED);
+            c.rect(r, x, y, 2.0, 2.0, WAYPOINT_AMBER);
+        }
+    }
 
     // Border.
     let b = [0.45, 0.45, 0.5, 1.0];
@@ -970,6 +1095,49 @@ mod tests {
     use crate::game::statbox;
 
     /// Each part's outline is read off the anchors, so it follows the HUD.
+    #[test]
+    fn the_waypoint_arrow_sits_at_the_edge_towards_the_spot() {
+        let view = (800.0, 600.0);
+        let me = (5000.0, 5000.0);
+        // On screen, edges included: no arrow (the marker shows it).
+        for to in [me, (5400.0, 5300.0), (4600.0, 4700.0), (5399.0, 5000.0)] {
+            assert_eq!(edge_arrow(view, me, to, 20.0), None, "{to:?}");
+        }
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
+        // Straight east, far off: at the right edge, margin in, pointing east.
+        let a = edge_arrow(view, me, (9000.0, 5000.0), 20.0).unwrap();
+        assert!(
+            near(a.x, 780.0) && near(a.y, 300.0) && near(a.angle, 0.0),
+            "{a:?}"
+        );
+        // North (up the screen): the top edge, pointing at -90 degrees.
+        let a = edge_arrow(view, me, (5000.0, 1000.0), 20.0).unwrap();
+        assert!(near(a.x, 400.0) && near(a.y, 20.0), "{a:?}");
+        assert!(near(a.angle, -std::f32::consts::FRAC_PI_2), "{a:?}");
+        // West and south.
+        let a = edge_arrow(view, me, (1000.0, 5000.0), 20.0).unwrap();
+        assert!(near(a.x, 20.0) && near(a.y, 300.0), "{a:?}");
+        let a = edge_arrow(view, me, (5000.0, 9000.0), 20.0).unwrap();
+        assert!(near(a.x, 400.0) && near(a.y, 580.0), "{a:?}");
+        // South-east at 45 degrees on a wide screen: the bottom edge stops it
+        // first, on the diagonal from the centre.
+        let a = edge_arrow(view, me, (6000.0, 6000.0), 20.0).unwrap();
+        assert!(near(a.x, 680.0) && near(a.y, 580.0), "{a:?}");
+        assert!(near(a.angle, std::f32::consts::FRAC_PI_4), "{a:?}");
+        // Just past the right edge, a little high: on the right margin, aimed at it.
+        let a = edge_arrow(view, me, (5401.0, 4900.0), 20.0).unwrap();
+        assert!(near(a.x, 780.0), "{a:?}");
+        assert!(a.y < 300.0 && a.y > 200.0, "{a:?}");
+        // Whatever the direction, it stays inside the margin.
+        for i in 0..64 {
+            let t = i as f32 / 64.0 * std::f32::consts::TAU;
+            let to = (me.0 + 3000.0 * t.cos(), me.1 + 3000.0 * t.sin());
+            let a = edge_arrow(view, me, to, 20.0).unwrap();
+            assert!((19.99..=780.01).contains(&a.x), "{a:?}");
+            assert!((19.99..=580.01).contains(&a.y), "{a:?}");
+        }
+    }
+
     #[test]
     fn reveal_outlines_sit_on_their_anchors() {
         let mut refs: ScreenRefs = [(0.0, 0.0); 12];

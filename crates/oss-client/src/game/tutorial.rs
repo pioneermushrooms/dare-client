@@ -4,8 +4,10 @@
 //! `?tutorialclient` command, sent on every arena entry by the browser build) in
 //! hint lines: arena messages to that one player that start with [`PREFIX`]. They
 //! are the page's, which draws the mentor's box and its buttons, so they never
-//! reach the chat log; the only one the game acts on itself is `reveal`, which
-//! glows round the part of the HUD that has just been uncovered. Each `say` also
+//! reach the chat log. The game acts on three itself: `reveal` and `point` glow
+//! round a part of the HUD, and `waypoint` puts an arrow at the screen's edge (a
+//! marker once the spot is on screen) and a dot on the radar; the page draws the
+//! rest, `objective` and `countdown` among them. Each `say` also
 //! arrives as an ordinary arena message, which stays in the chat as the
 //! scroll-back copy.
 //!
@@ -78,7 +80,19 @@ pub enum Hint {
     End {
         list: bool,
     },
+    /// What the player is to do now; `text` keeps its `{action}` placeholders,
+    /// and an empty one clears it. The page's.
+    Objective(String),
+    /// Where to fly, as a map tile; `None` (`waypoint none`) clears it.
+    Waypoint(Option<(u16, u16)>),
+    /// Look at that part of the HUD: it glows as a reveal does, as often as told.
+    Point(HudPart),
+    /// The run ends in this many seconds. The page's.
+    Countdown(u32),
 }
+
+/// Tiles across (and down) a map.
+const MAP_TILES: u16 = 1024;
 
 /// Reads a hint line (with its [`PREFIX`]). Anything else, or a hint this
 /// client doesn't know, is `None`.
@@ -110,6 +124,17 @@ pub fn parse_hint(text: &str) -> Option<Hint> {
             "none" => Some(Hint::End { list: false }),
             _ => None,
         },
+        "objective" => Some(Hint::Objective(rest.to_string())),
+        "waypoint" => {
+            if rest == "none" {
+                return Some(Hint::Waypoint(None));
+            }
+            let (x, y) = rest.split_once(' ')?;
+            let tile = |v: &str| v.parse::<u16>().ok().filter(|t| *t < MAP_TILES);
+            Some(Hint::Waypoint(Some((tile(x)?, tile(y)?))))
+        }
+        "point" => HudPart::from_name(rest).map(Hint::Point),
+        "countdown" => rest.parse().ok().map(Hint::Countdown),
         _ => None,
     }
 }
@@ -264,6 +289,45 @@ mod tests {
     }
 
     #[test]
+    fn tutorial_reads_objective_waypoint_point_and_countdown() {
+        assert_eq!(
+            parse_hint("~tut~ objective Shoot down the target: {gun}"),
+            Some(Hint::Objective("Shoot down the target: {gun}".into()))
+        );
+        // The clear has no text, and no trailing space.
+        assert_eq!(
+            parse_hint("~tut~ objective"),
+            Some(Hint::Objective(String::new()))
+        );
+        assert_eq!(
+            parse_hint("~tut~ waypoint 450 440"),
+            Some(Hint::Waypoint(Some((450, 440))))
+        );
+        assert_eq!(
+            parse_hint("~tut~ waypoint 0 1023"),
+            Some(Hint::Waypoint(Some((0, 1023))))
+        );
+        assert_eq!(
+            parse_hint("~tut~ waypoint none"),
+            Some(Hint::Waypoint(None))
+        );
+        for (name, part) in [
+            ("radar", HudPart::Radar),
+            ("energy", HudPart::Energy),
+            ("statbox", HudPart::Statbox),
+            ("items", HudPart::Items),
+            ("chat", HudPart::Chat),
+        ] {
+            assert_eq!(
+                parse_hint(&format!("~tut~ point {name}")),
+                Some(Hint::Point(part))
+            );
+        }
+        assert_eq!(parse_hint("~tut~ countdown 10"), Some(Hint::Countdown(10)));
+        assert_eq!(parse_hint("~tut~ countdown 0"), Some(Hint::Countdown(0)));
+    }
+
+    #[test]
     fn tutorial_junk_is_not_a_hint() {
         for junk in [
             "",
@@ -285,6 +349,19 @@ mod tests {
             "~tut~ end",
             "~tut~ end maybe",
             "~tut~ dance",
+            "~tut~ waypoint",
+            "~tut~ waypoint 450",
+            "~tut~ waypoint 450 440 1",
+            "~tut~ waypoint a b",
+            "~tut~ waypoint -1 2",
+            "~tut~ waypoint 1024 2",
+            "~tut~ waypoint nowhere",
+            "~tut~ point",
+            "~tut~ point map",
+            "~tut~ countdown",
+            "~tut~ countdown soon",
+            "~tut~ countdown -1",
+            "~tut~ countdown 1.5",
             "Vex: Press Ctrl to fire.",
         ] {
             assert_eq!(parse_hint(junk), None, "{junk:?}");
@@ -305,6 +382,18 @@ mod tests {
             "~tut~ say 1/20 Press {gun}".into(),
         );
         assert_eq!(hint.as_deref(), Some("~tut~ say 1/20 Press {gun}"));
+        // The new hints are the page's or the game's, never the chat's.
+        for line in [
+            "~tut~ objective Shoot down the target: {gun}",
+            "~tut~ objective",
+            "~tut~ waypoint 450 440",
+            "~tut~ waypoint none",
+            "~tut~ point radar",
+            "~tut~ countdown 10",
+        ] {
+            let hint = log_or_hint(&mut log, chat_type::ARENA, None, line.into());
+            assert_eq!(hint.as_deref(), Some(line));
+        }
         // A hint the client doesn't know is still the page's, not the log's.
         assert!(log_or_hint(&mut log, chat_type::ARENA, None, "~tut~ later".into()).is_some());
         assert!(logged(&log).is_empty(), "{:?}", logged(&log));

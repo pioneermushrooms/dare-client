@@ -255,6 +255,9 @@ pub struct Sandbox {
     /// Parts of the HUD the zone's tutorial has just uncovered, and when (game
     /// clock): each glows for [`hud::REVEAL_GLOW_SECS`].
     pub(super) reveals: Vec<(HudPart, f32)>,
+    /// The map tile the zone's tutorial wants the player to fly to, if any: an
+    /// arrow at the screen's edge points at it, and the radar marks it.
+    pub(super) waypoint: Option<(u16, u16)>,
 }
 
 /// Sounds the game uses, loaded up front.
@@ -529,6 +532,7 @@ impl Sandbox {
             aim_bot: false,
             scripted: Vec::new(),
             reveals: Vec::new(),
+            waypoint: None,
         };
         if s.me().is_alive() {
             s.spawn_warp_effect();
@@ -755,14 +759,18 @@ impl Sandbox {
         }
     }
 
-    /// A tutorial hint line: the page shows it, and a `reveal` glows round the
-    /// part of the HUD it uncovered.
+    /// A tutorial hint line: the page shows it, a `reveal` or `point` glows
+    /// round that part of the HUD, and a `waypoint` is drawn by the game.
     fn tutorial_hint(&mut self, line: &str) {
         match tutorial::parse_hint(line) {
-            Some(Hint::Reveal(part)) => {
+            // A point glows the same way, and again each time it comes.
+            Some(Hint::Reveal(part) | Hint::Point(part)) => {
                 self.reveals.retain(|(p, _)| *p != part);
                 self.reveals.push((part, self.clock));
             }
+            Some(Hint::Waypoint(at)) => self.waypoint = at,
+            Some(Hint::Objective(text)) => log::debug!("tutorial objective: {text}"),
+            Some(Hint::Countdown(secs)) => log::debug!("tutorial countdown: {secs}s"),
             Some(Hint::Say { step, of, text }) => {
                 log::debug!("tutorial step {step} of {of}: {text}");
             }
@@ -770,6 +778,7 @@ impl Sandbox {
             Some(Hint::End { list }) => {
                 log::debug!("tutorial over (arena list: {list})");
                 self.reveals.clear();
+                self.waypoint = None;
             }
             None => log::debug!("tutorial hint this client doesn't read: {line}"),
         }
@@ -2411,6 +2420,7 @@ impl Sandbox {
         // Whatever the tutorial was showing belongs to the arena being left: a
         // `?go` out of it gets no `end` line from the zone.
         self.reveals.clear();
+        self.waypoint = None;
         #[cfg(target_arch = "wasm32")]
         crate::web::tutorial_left_arena();
         // Who may edit settings is a question for each arena.
@@ -2936,6 +2946,7 @@ impl Sandbox {
             &self.radar_line,
         );
         view::draw_world(self, &c, &ui, r, alpha);
+        hud::draw_waypoint(self, &c, &ui, r);
         hud::draw(self, &ui, r);
         let (clock, refs) = (self.clock, self.screen_refs);
         self.lvz.draw(layer::AFTER_GAUGES, &c, &ui, r, clock, &refs);
