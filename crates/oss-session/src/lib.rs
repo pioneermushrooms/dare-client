@@ -472,6 +472,9 @@ pub enum SessionEvent {
     ObjectsToggled(Vec<(u16, bool)>),
     /// LVZ object properties changed (S2C `0x36`).
     ObjectsChanged(Vec<ObjectChange>),
+    /// A Dare HUD packet (S2C `0x3F`, whole, type byte first): our zone's live timers
+    /// and banners. Only sent after this client's hello ([`dare_hello_bytes`]).
+    DareHud(Vec<u8>),
     /// The map is ready (decompressed `.lvl` bytes) and its CRC is the one the
     /// zone announced. Cache it if it was downloaded.
     MapReady {
@@ -1065,6 +1068,17 @@ impl Session {
         self.buf = data;
     }
 
+    /// A packet with no type in oss-proto (the Dare HUD hello).
+    fn send_bytes(&mut self, data: &[u8], reliable: bool) {
+        if self.playback {
+            return;
+        }
+        if let Some(r) = self.recorder.as_mut() {
+            r.client_packet(self.last_now_ms, data);
+        }
+        self.conn.send(data, reliable);
+    }
+
     fn drain_net(&mut self, now_ms: u64) {
         while let Some(ev) = self.conn.poll_event() {
             match ev {
@@ -1256,6 +1270,8 @@ impl Session {
                 self.last_position_ticks = None;
                 self.events
                     .push_back(SessionEvent::EnteredArena { pid: p.pid });
+                // Our zone's live timers: say we can draw them (Continuum-only zones ignore it).
+                self.send_bytes(&dare_hello_bytes(), true);
             }
             S2CPacket::Settings(cs) => {
                 self.settings_raw = data.to_vec();
@@ -1586,6 +1602,7 @@ impl Session {
                 self.events.push_back(SessionEvent::ArenaList(arenas));
             }
             S2CPacket::Redirect(r) => self.on_redirect(&r),
+            S2CPacket::Unknown { kind: DARE_HUD, data } => self.events.push_back(SessionEvent::DareHud(data)),
             other => self.events.push_back(SessionEvent::Other(Box::new(other))),
         }
     }
@@ -2716,6 +2733,15 @@ fn challenge_line(key: u32, state: Challenge) -> String {
     }
 }
 
+/// The Dare HUD packet type, both ways (dare-zone `DareHud.cs`): the zone's live
+/// game-mode timers and banners, drawn by our client.
+pub const DARE_HUD: u8 = 0x3F;
+
+/// The hello sent on entering an arena: type, version 1, capabilities (timers | banners).
+pub fn dare_hello_bytes() -> [u8; 4] {
+    [DARE_HUD, 1, 3, 0]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3394,4 +3420,23 @@ mod tests {
         assert_eq!(check(Option::None, true), Option::None);
         assert_eq!(check(Option::None, false), Option::None);
     }
+
+    // The Dare HUD (packet 0x3F): our zone's live timers and banners. The hello goes out on entering an
+    // arena; zone packets on 0x3F come up whole as SessionEvent::DareHud.
+    #[test]
+    fn dare_hello_is_type_version_and_caps() {
+        assert_eq!(dare_hello_bytes(), [0x3F, 1, 3, 0]);
+    }
+
+    #[test]
+    fn dare_hud_packets_become_events() {
+        let mut s = Session::new(SessionConfig::default(), 0, 1);
+        s.handle_packet(0, &[0x3F, 0x02, 7]);
+        let ev: Vec<_> = s.events.into_iter().collect();
+        assert!(
+            matches!(ev.as_slice(), [SessionEvent::DareHud(b)] if b == &vec![0x3F, 0x02, 7]),
+            "{ev:?}"
+        );
+    }
+
 }

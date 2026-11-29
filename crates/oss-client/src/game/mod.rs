@@ -9,6 +9,7 @@ pub mod bots_view;
 pub mod chat;
 pub mod connect_screen;
 pub mod custom_ships;
+pub mod dare_hud;
 pub mod default_map;
 pub mod flags;
 pub mod hud;

@@ -175,6 +175,8 @@ pub struct Sandbox {
     jitter_left: f32,
     /// LVZ screen anchors for this frame.
     pub(super) screen_refs: ScreenRefs,
+    /// Our zone's live timers and banners (packet 0x3F).
+    pub(super) dare_hud: super::dare_hud::DareHud,
     /// The line drawn above the radar this frame (clock and map square). Built once
     /// because reference point 9 is the top-left of this very run, so the anchor and
     /// the drawing have to be the same string.
@@ -484,6 +486,7 @@ impl Sandbox {
                 .map(|cs| BallRules::from_arena(&ArenaSettings::from_client_settings(cs)))
                 .unwrap_or_default(),
             screen_refs: [(0.0, 0.0); 12],
+            dare_hud: Default::default(),
             radar_line: String::new(),
             slewing: false,
             motion: MotionReports::default(),
@@ -1603,7 +1606,10 @@ impl Sandbox {
         let mut sim_events = Vec::new();
         for ev in events {
             match ev {
-                SessionEvent::EnteredArena { pid } => self.leave_arena(pid),
+                SessionEvent::EnteredArena { pid } => {
+                    self.dare_hud.clear(); // the zone resends what is live after our hello
+                    self.leave_arena(pid)
+                }
                 SessionEvent::Playing if self.arena_change => {
                     self.arena_change = false;
                     self.enter_arena();
@@ -1949,6 +1955,11 @@ impl Sandbox {
                 SessionEvent::ObjectsToggled(toggles) => {
                     for (id, on) in toggles {
                         self.lvz.toggle(id, on, self.clock);
+                    }
+                }
+                SessionEvent::DareHud(bytes) => {
+                    if !self.dare_hud.apply(&bytes, self.clock) {
+                        log::debug!("dare hud: unreadable packet ({} bytes)", bytes.len());
                     }
                 }
                 SessionEvent::ObjectsChanged(changes) => {
