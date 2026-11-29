@@ -256,7 +256,7 @@ pub struct Sandbox {
     /// clock): each glows for [`hud::REVEAL_GLOW_SECS`].
     pub(super) reveals: Vec<(HudPart, f32)>,
     /// The map tile the zone's tutorial wants the player to fly to, if any: an
-    /// arrow at the screen's edge points at it, and the radar marks it.
+    /// arrow on a ring round the ship points at it, and the radar marks it.
     pub(super) waypoint: Option<(u16, u16)>,
     /// The prize message shown in the middle of the screen (not in chat).
     pub(super) notice: hud::Notice,
@@ -1883,10 +1883,9 @@ impl Sandbox {
                 SessionEvent::FlagVictory { freq, points } => {
                     self.flags.victory();
                     self.flag_deadline = None;
-                    self.message(
-                        format!("Team {freq} won the flag game: {points} points"),
-                        color::GREEN,
-                    );
+                    if let Some(line) = victory_line(freq, points) {
+                        self.message(line, color::GREEN);
+                    }
                 }
                 SessionEvent::TurfFlags(owners) => self.flags.turf(&owners),
                 SessionEvent::FlagReward(rewards) => {
@@ -2955,7 +2954,7 @@ impl Sandbox {
         // Over the zone's LVZ, so nothing covers the tutorial's guidance.
         hud::draw_waypoint(self, &c, &ui, r);
         hud::draw_notice(self, &ui, r);
-        // Over the covers the tutorial has just taken off.
+        // The glow on the HUD parts the tutorial has just revealed.
         hud::draw_reveals(self, &ui, r);
         self.draw_arena_list(&ui, r);
         if self.menu {
@@ -3424,10 +3423,25 @@ fn slew(acc: Duration, drift: i32, slewing: bool, dt: Duration) -> (Duration, bo
     (acc, true)
 }
 
+/// The chat line for a flag game's end: none when a reset has no winner
+/// (freq -1, 0xFFFF as an unsigned word).
+fn victory_line(freq: i16, points: i32) -> Option<String> {
+    (freq >= 0).then(|| format!("Team {freq} won the flag game: {points} points"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::spawn_area;
-    use super::{TICK, slew};
+    use super::{TICK, slew, victory_line};
+
+    #[test]
+    fn a_flag_reset_with_no_winner_prints_no_victory_line() {
+        assert_eq!(victory_line(-1, 0), None);
+        assert_eq!(
+            victory_line(2, 150).as_deref(),
+            Some("Team 2 won the flag game: 150 points")
+        );
+    }
     use std::time::Duration;
 
     /// Runs the frame loop's clock (add the frame's time, slew, run whole ticks) at
