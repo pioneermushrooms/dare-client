@@ -213,6 +213,10 @@ pub struct TutorialScript {
     /// training's step dots. Optional: each key is an act some step has, each
     /// title plain ASCII of at most [`MAX_ACT_TITLE`] characters.
     pub acts: BTreeMap<i32, String>,
+    /// The enemy base's door, as the corners of the tiles bricked over while the
+    /// fight has the engines off (`"doorWall": {"from": "x y", "to": "x y"}`), so
+    /// the player can't drift out. Rows from.y to to.y, columns from.x to to.x.
+    pub door_wall: Option<(TileSpot, TileSpot)>,
 }
 
 /// Longest act title.
@@ -320,6 +324,24 @@ impl TutorialScript {
             }
         }
 
+        let door_wall = match root.get("doorWall") {
+            None => None,
+            Some(Value::Object(dw)) => {
+                let from = spot(dw, "from", "doorWall")?.ok_or_else(|| bad("doorWall", "needs from"))?;
+                let to = spot(dw, "to", "doorWall")?.ok_or_else(|| bad("doorWall", "needs to"))?;
+                if to.x < from.x || to.y < from.y || to.x - from.x > 30 || to.y - from.y > 3 {
+                    return Err(bad(
+                        "doorWall",
+                        "to must be right of and below from, at most 31 tiles wide and 4 rows",
+                    ));
+                }
+                Some((from, to))
+            }
+            Some(_) => {
+                return Err(bad("doorWall", "must be {\"from\": \"x y\", \"to\": \"x y\"}"));
+            }
+        };
+
         let mut index = 0;
         let mut steps: Vec<TutorialStep> = Vec::new();
         for s in arr(&root, "steps", "script")? {
@@ -355,6 +377,7 @@ impl TutorialScript {
             prompts,
             spots,
             acts,
+            door_wall,
         })
     }
 }
@@ -738,6 +761,33 @@ mod tests {
         assert_eq!(s.objective_index(1), Some(0));
         assert_eq!(s.first_step_of_act(2), Some(6));
         assert_eq!(s.first_step_of_act(9), None);
+        assert_eq!(
+            s.door_wall,
+            Some((TileSpot { x: 447, y: 458 }, TileSpot { x: 453, y: 459 }))
+        );
+    }
+
+    #[test]
+    fn tutorial_script_door_wall_is_checked_as_the_zone_checks_it() {
+        let with = |dw: &str| {
+            TutorialScript::parse(&format!(
+                r#"{{"mentor": "Vex", "doorWall": {dw}, "steps": [{{"id": "a", "act": 1, "lines": ["hi"], "check": {{"kind": "none"}}}}]}}"#
+            ))
+        };
+        assert_eq!(
+            with(r#"{"from": "1 2", "to": "3 2"}"#).unwrap().door_wall,
+            Some((TileSpot { x: 1, y: 2 }, TileSpot { x: 3, y: 2 }))
+        );
+        for bad in [
+            r#""1 2""#,
+            r#"{"from": "1 2"}"#,
+            r#"{"from": "5 2", "to": "3 2"}"#,
+            r#"{"from": "1 2", "to": "3 9"}"#,
+            r#"{"from": "1 2", "to": "40 2"}"#,
+        ] {
+            let err = with(bad).unwrap_err().to_string();
+            assert!(err.starts_with("tutorial script: 'doorWall' "), "{bad}: {err}");
+        }
     }
 
     #[test]

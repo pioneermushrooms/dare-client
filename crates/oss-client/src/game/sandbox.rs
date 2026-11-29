@@ -2369,6 +2369,10 @@ impl Sandbox {
             world,
             ..
         } = self;
+        if self.net.is_none() {
+            // the training hosts its ball itself: never stale for want of a zone's report
+            balls.heard_now(now);
+        }
         let solid = |x: i32, y: i32, f: u16| world.solid_for(x, y, f);
         let goal = |x: i32, y: i32| world.map.get(x, y) == oss_sim::tile::GOAL;
         let actions = balls.step(now, &me, ball_rules, &solid, &goal);

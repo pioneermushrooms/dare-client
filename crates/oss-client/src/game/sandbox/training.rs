@@ -397,6 +397,44 @@ mod tests {
         assert_eq!((x / 16, y / 16), (560, 585), "back at its spawn");
     }
 
+    /// Puts the player's ship at tile `at`, standing still.
+    fn put_me(s: &mut Sandbox, at: (i32, i32)) {
+        let i = s.world.ship_index(ME).unwrap();
+        let ship = &mut s.world.ships[i];
+        ship.pos = oss_sim::Pos::from_pixels(at.0 * 16 + 8, at.1 * 16 + 8);
+        ship.prev_pos = ship.pos;
+        ship.vel = Default::default();
+    }
+
+    #[test]
+    fn a_flag_carrier_picks_up_the_ball_long_after_it_was_placed() {
+        let files = files();
+        let mut s = Sandbox::tutorial_for_test(&files);
+        let ball = files
+            .script
+            .steps
+            .iter()
+            .position(|st| st.id == "ball")
+            .unwrap();
+        for _ in 0..ball {
+            s.training_command(Command::Skip);
+        }
+        // the ball has lain at its spawn for minutes: far past Soccer:BallBlankDelay
+        s.world.tick += 60 * 100;
+        // the player takes the flag on the way
+        let flag = files.flag_spawn.unwrap();
+        put_me(&mut s, (flag.x, flag.y));
+        s.training_tick(&[]);
+        assert!(s.training_carries_flag(), "the flag is carried");
+        let spot = files.ball_spawn.unwrap();
+        put_me(&mut s, (spot.x, spot.y));
+        for _ in 0..10 {
+            s.world.tick += 1;
+            s.step_balls();
+        }
+        assert_eq!(s.balls.carrying(), Some(0), "the flag carrier has the ball");
+    }
+
     #[test]
     fn typed_public_chat_counts_and_private_lines_do_not() {
         let files = files();
