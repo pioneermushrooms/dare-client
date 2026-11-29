@@ -72,7 +72,8 @@ const FIRE_ENERGY: f32 = 0.35;
 
 /// A swarm bot holds this far (pixels) either side of its ring before it moves.
 const SWARM_BAND: f32 = 32.0;
-/// Ticks between a swarm bot's shots: 1.5 s at the simulation's 100 ticks a second.
+/// Ticks between a swarm bot's shots unless its script says otherwise: 1.5 s at
+/// the simulation's 100 ticks a second.
 const SWARM_FIRE_TICKS: u32 = 150;
 
 /// How far ahead (pixels) a bot breaking off aims, away from the nearest enemy.
@@ -181,6 +182,8 @@ pub struct Brain {
     seed: u32,
     /// The tick a swarm bot last fired.
     last_shot_tick: Option<u32>,
+    /// Ticks between a swarm bot's shots.
+    fire_ticks: u32,
 }
 
 impl Brain {
@@ -201,7 +204,14 @@ impl Brain {
             roam_failed: None,
             seed: 0,
             last_shot_tick: None,
+            fire_ticks: SWARM_FIRE_TICKS,
         }
+    }
+
+    /// Sets a swarm bot's time between shots, in milliseconds (10 ms a tick).
+    pub fn with_fire_delay_ms(mut self, ms: u32) -> Self {
+        self.fire_ticks = (ms / 10).max(1);
+        self
     }
 
     /// The ship came back to life somewhere new: plans start again.
@@ -310,7 +320,7 @@ impl Brain {
     /// Holds a ring `range` out from the nearest enemy, facing it: closes in
     /// when farther, backs off when nearer, brakes within `SWARM_BAND` of the
     /// ring (so a push out of it is always followed by a return). Fires only
-    /// when lined up and not within `SWARM_FIRE_TICKS` of the last shot; never
+    /// when lined up and not within `fire_ticks` of the last shot; never
     /// afterburns, bombs or dodges. With no enemy, stops where it is.
     fn swarm(&mut self, v: &View) -> ShipInput {
         let target = v
@@ -324,7 +334,7 @@ impl Brain {
         let mut input = self.aim_and_fire(v, t);
         let ready = self
             .last_shot_tick
-            .is_none_or(|last| v.tick.wrapping_sub(last) >= SWARM_FIRE_TICKS);
+            .is_none_or(|last| v.tick.wrapping_sub(last) >= self.fire_ticks);
         if input.gun && ready {
             self.last_shot_tick = Some(v.tick);
         } else {
@@ -807,6 +817,17 @@ mod tests {
             .filter(|&tick| brain.think(&swarm_view(&e, tick), &mut nav).gun)
             .collect();
         assert_eq!(shots, vec![0, 150], "{shots:?}");
+    }
+
+    #[test]
+    fn swarm_fire_delay_sets_its_rate() {
+        let mut nav = Nav::new(&TileMap::empty(), 14);
+        let mut brain = Brain::new(Behaviour::Swarm, vec![], 12).with_fire_delay_ms(250);
+        let e = ahead_of_view(192.0);
+        let shots: Vec<u32> = (0..100)
+            .filter(|&tick| brain.think(&swarm_view(&e, tick), &mut nav).gun)
+            .collect();
+        assert_eq!(shots, vec![0, 25, 50, 75], "{shots:?}");
     }
 
     #[test]
