@@ -583,6 +583,8 @@ impl Bot {
                     self.session.skip_registration();
                 }
                 SessionEvent::LoggedIn => self.log("logged in"),
+                // Our zone's live HUD (timers, banners): logged so zone tests can see them.
+                SessionEvent::DareHud(bytes) => self.log(&format!("dare hud {bytes:02x?}")),
                 SessionEvent::EnteredArena { pid } => {
                     self.me = pid as u16;
                     self.world = None;
