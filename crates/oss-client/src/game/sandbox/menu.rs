@@ -136,10 +136,19 @@ impl Sandbox {
             .map(|(_, stroke)| *stroke)
     }
 
+    /// Whether the menu lists Training: in the browser, in a zone, where the page can
+    /// start the offline training. (Offline training has its own Again button.)
+    fn training_offered(&self) -> bool {
+        cfg!(target_arch = "wasm32") && self.online() && !self.is_replay() && !self.in_training()
+    }
+
     /// One of the menu's own keys, or `false` for "any other key".
     fn menu_key(&mut self, ch: char) -> bool {
         let settings = self.settings_access == arena_settings::Access::Yes;
-        let Some(choice) = menu_choice(ch, !self.news.is_empty(), self.online(), settings) else {
+        let training = self.training_offered();
+        let Some(choice) =
+            menu_choice(ch, !self.news.is_empty(), self.online(), settings, training)
+        else {
             return false;
         };
         match choice {
@@ -155,6 +164,9 @@ impl Sandbox {
             MenuChoice::FrameRate => self.fps_view = self.fps_view.next(),
             MenuChoice::Arenas => self.ask_for_arenas(),
             MenuChoice::ArenaSettings => self.open_arena_settings(),
+            // The zone answers `?tutorial` with `~tut~ offline` to a client that said
+            // it can train offline, and the page then starts the training.
+            MenuChoice::Training => self.send_chat_line("?tutorial"),
             MenuChoice::Bots => {
                 self.bot_menu = true;
                 self.bots_refreshed = None;
@@ -236,6 +248,9 @@ impl Sandbox {
                     Stroke::press(KeyCode::KeyE).typing('e'),
                 ));
             }
+        }
+        if self.training_offered() {
+            keys.push((" T = Training", Stroke::press(KeyCode::KeyT).typing('t')));
         }
         if !self.news.is_empty() {
             keys.push((" N = Zone news", Stroke::press(KeyCode::KeyN).typing('n')));
@@ -339,6 +354,8 @@ enum MenuChoice {
     Bots,
     /// Esc then E: the arena settings window, where the zone offers it.
     ArenaSettings,
+    /// Esc then T: ask the zone for the offline training (`?tutorial`), in the browser.
+    Training,
 }
 
 /// What a character typed on the menu does, or `None` for "any other key to
@@ -349,7 +366,13 @@ enum MenuChoice {
 /// news row, which is there when the zone sent any news: spectator used to vary
 /// too -- it was answered only when there was a zone -- and that is what left
 /// the offline sandbox's menu with no spectator on it at all.
-fn menu_choice(ch: char, has_news: bool, online: bool, settings: bool) -> Option<MenuChoice> {
+fn menu_choice(
+    ch: char,
+    has_news: bool,
+    online: bool,
+    settings: bool,
+    training: bool,
+) -> Option<MenuChoice> {
     match ch.to_ascii_lowercase() {
         'q' => Some(MenuChoice::Quit),
         'o' => Some(MenuChoice::Options),
@@ -360,6 +383,7 @@ fn menu_choice(ch: char, has_news: bool, online: bool, settings: bool) -> Option
         'a' if online => Some(MenuChoice::Arenas),
         'b' if online => Some(MenuChoice::Bots),
         'e' if online && settings => Some(MenuChoice::ArenaSettings),
+        't' if training => Some(MenuChoice::Training),
         d @ '1'..='8' => Some(MenuChoice::Ship(d as u8 - b'1')),
         _ => None,
     }
@@ -371,11 +395,24 @@ mod tests {
 
     #[test]
     fn the_settings_row_is_there_only_where_the_zone_offers_it() {
-        assert_eq!(menu_choice('e', false, true, false), None);
-        assert_eq!(menu_choice('e', false, false, true), None);
+        assert_eq!(menu_choice('e', false, true, false, false), None);
+        assert_eq!(menu_choice('e', false, false, true, false), None);
         assert_eq!(
-            menu_choice('E', false, true, true),
+            menu_choice('E', false, true, true, false),
             Some(MenuChoice::ArenaSettings)
+        );
+    }
+
+    #[test]
+    fn the_training_row_is_there_only_where_the_page_can_start_it() {
+        assert_eq!(menu_choice('t', false, true, false, false), None);
+        assert_eq!(
+            menu_choice('T', false, true, false, true),
+            Some(MenuChoice::Training)
+        );
+        assert_eq!(
+            menu_choice('t', false, true, false, true),
+            Some(MenuChoice::Training)
         );
     }
 
@@ -433,65 +470,68 @@ mod tests {
         // `false` here is "no news", which offline always is. S used to be
         // answered only when there was a zone, so this is the case that failed.
         assert_eq!(
-            menu_choice('s', false, false, false),
+            menu_choice('s', false, false, false, false),
             Some(MenuChoice::Spectate)
         );
         assert_eq!(
-            menu_choice('S', true, false, false),
+            menu_choice('S', true, false, false, false),
             Some(MenuChoice::Spectate)
         );
         // The news row is the one that genuinely varies, and still does.
         assert_eq!(
-            menu_choice('n', false, false, false),
+            menu_choice('n', false, false, false, false),
             None,
             "no news, no row"
         );
-        assert_eq!(menu_choice('n', true, false, false), Some(MenuChoice::News));
+        assert_eq!(
+            menu_choice('n', true, false, false, false),
+            Some(MenuChoice::News)
+        );
         // The rest of the menu, so that pulling this out changed nothing else.
         assert_eq!(
-            menu_choice('q', false, false, false),
+            menu_choice('q', false, false, false, false),
             Some(MenuChoice::Quit)
         );
         assert_eq!(
-            menu_choice('o', false, false, false),
+            menu_choice('o', false, false, false, false),
             Some(MenuChoice::Options)
         );
         assert_eq!(
-            menu_choice('g', false, false, false),
+            menu_choice('g', false, false, false, false),
             Some(MenuChoice::Graphics)
         );
         assert_eq!(
-            menu_choice('G', true, true, false),
+            menu_choice('G', true, true, false, false),
             Some(MenuChoice::Graphics)
         );
         assert_eq!(
-            menu_choice('1', false, false, false),
+            menu_choice('1', false, false, false, false),
             Some(MenuChoice::Ship(0))
         );
         assert_eq!(
-            menu_choice('8', false, false, false),
+            menu_choice('8', false, false, false, false),
             Some(MenuChoice::Ship(7))
         );
         assert_eq!(
-            menu_choice('f', false, false, false),
+            menu_choice('f', false, false, false, false),
             Some(MenuChoice::FrameRate)
         );
         assert_eq!(
-            menu_choice('9', false, false, false),
+            menu_choice('9', false, false, false, false),
             None,
             "any other key resumes"
         );
-        assert_eq!(menu_choice('x', true, false, false), None);
+        assert_eq!(menu_choice('x', true, false, false, false), None);
         // The arena list is the zone's, so the row is there only in a zone;
         // offline, A is any other key.
         assert_eq!(
-            menu_choice('a', false, true, false),
+            menu_choice('a', false, true, false, false),
             Some(MenuChoice::Arenas)
         );
         assert_eq!(
-            menu_choice('A', false, true, false),
+            menu_choice('A', false, true, false, false),
             Some(MenuChoice::Arenas)
         );
-        assert_eq!(menu_choice('a', false, false, false), None);
+        assert_eq!(menu_choice('a', false, false, false, false), None);
     }
 }
