@@ -559,25 +559,41 @@ mod tests {
         assert_eq!(move_line(cap, 1.0, cap, 0.05), cap);
 
         // The preparations go forward through a step's list, none twice,
-        // until it is used up; then it starts over at the top.
+        // until it is used up; then it starts over at the top. The picks are
+        // random, so this runs over many fixed seeds rather than whatever the
+        // clock gives: one clock in three used to land on the case where a
+        // jump onto the last phrase starts the list over at a phrase it had
+        // skipped, which is the start-over, not a step back.
+        let at = |p| DOWNLOAD.iter().position(|q| *q == p).unwrap();
         let mut warp = Warp::default();
-        let mut seen = Vec::new();
-        loop {
-            warp.say(Stage::Download, seen.len() as f32);
-            if seen.contains(&warp.phrase) {
-                break;
+        for seed in (1..2000u32).step_by(2) {
+            warp = Warp {
+                seed,
+                ..Warp::default()
+            };
+            let mut seen: Vec<&str> = Vec::new();
+            loop {
+                warp.say(Stage::Download, seen.len() as f32);
+                match seen.last() {
+                    Some(&last) if at(warp.phrase) <= at(last) => break,
+                    _ => {}
+                }
+                assert!(!seen.contains(&warp.phrase), "seed {seed}: said twice");
+                seen.push(warp.phrase);
+                assert!(
+                    seen.len() <= DOWNLOAD.len(),
+                    "seed {seed}: never started over"
+                );
             }
-            if let Some(&last) = seen.last() {
-                let at = |p| DOWNLOAD.iter().position(|q| *q == p).unwrap();
-                assert!(at(warp.phrase) > at(last), "went back in the list");
-            }
-            seen.push(warp.phrase);
+            assert!(
+                seen.len() >= DOWNLOAD.len() / 3,
+                "seed {seed}: skipped too many: {seen:?}"
+            );
+            assert!(
+                warp.phrase_index <= 2,
+                "seed {seed}: started over near the top"
+            );
         }
-        assert!(
-            seen.len() >= DOWNLOAD.len() / 3,
-            "skipped too many: {seen:?}"
-        );
-        assert!(warp.phrase_index <= 2, "started over near the top");
         // a new step starts near the top of its own list
         warp.say(Stage::Enter, 99.0);
         assert!(warp.phrase_index <= 2 && ENTER.contains(&warp.phrase));
