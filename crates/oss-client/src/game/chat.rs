@@ -419,6 +419,12 @@ impl Default for ChatLog {
 }
 
 impl ChatLog {
+    /// Forgets every line shown (a replay starting again from the top).
+    pub fn clear_log(&mut self) {
+        self.entries.clear();
+        self.scroll = 0;
+    }
+
     pub fn push(&mut self, m: Message) {
         self.entries.push(m);
         if self.entries.len() > MAX_MESSAGES {

@@ -15,6 +15,7 @@ pub mod map;
 pub mod replay;
 pub mod security;
 pub mod sim;
+pub mod tape;
 pub mod test_zone;
 pub mod udp;
 

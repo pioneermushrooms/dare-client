@@ -714,6 +714,66 @@ function enter(name, pass, arena, settings) {
   }
 }
 
+// ---- replays ---------------------------------------------------------------------------------
+// The game's save-replay key (F9) hands the file here to download. A replay is watched by
+// dropping an .ossr file on the page before entering, or from a button of the site's that
+// calls dareWatchReplay() (it asks for the file) or dareWatchReplay(file).
+globalThis.dareSaveFile = (name, data) => {
+  const url = URL.createObjectURL(new Blob([data], { type: "application/octet-stream" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = String(name);
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+  return true;
+};
+
+function pickReplay() {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".ossr";
+    input.addEventListener("change", () => resolve(input.files?.[0] ?? null), { once: true });
+    input.click();
+  });
+}
+
+let watching = false; // a replay has started: the game runs once per page
+globalThis.dareWatchReplay = async (file) => {
+  file ??= await pickReplay();
+  if (!file || watching) return;
+  watching = true;
+  const data = new Uint8Array(await file.arrayBuffer());
+  // No zone link: a replay plays from the file alone.
+  showProgress = true;
+  if (!game) progress(percent);
+  await loadGame();
+  const name = me ?? "guest";
+  try {
+    showGame();
+    startReport(name, `replay ${file.name}`);
+    keepSettings(name);
+    game.start_replay(file.name, data, localSettings(name));
+  } catch (error) {
+    entry.hidden = false;
+    document.body.classList.remove("playing");
+    say(error?.message ?? String(error), true);
+  }
+};
+
+const isReplay = (event) => [...(event.dataTransfer?.items ?? [])].some((i) => i.kind === "file");
+addEventListener("dragover", (event) => {
+  if (!entry.hidden && isReplay(event)) event.preventDefault();
+});
+addEventListener("drop", (event) => {
+  const file = event.dataTransfer?.files?.[0];
+  if (entry.hidden || !file || !file.name.toLowerCase().endsWith(".ossr")) return;
+  event.preventDefault();
+  void globalThis.dareWatchReplay(file);
+});
+
 // ---- the game's log, for the zone's staff ------------------------------------------------------
 // While the pilot is in the game, what the game writes to the console (connecting, its "perf:" and
 // "tracking:" figures every ten seconds, errors) goes to the site every 30 s and when the page

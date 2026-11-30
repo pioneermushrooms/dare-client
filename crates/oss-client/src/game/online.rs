@@ -4,7 +4,7 @@
 
 use std::fmt;
 use std::path::{Path, PathBuf};
-use web_time::Instant;
+use web_time::{Duration, Instant};
 
 #[cfg(target_arch = "wasm32")]
 use crate::web::WebDriver as UdpDriver;
@@ -16,6 +16,7 @@ use oss_session::security::{
     Identities, KnownServers, MechanismRegistry, SecurityMode, client_handshake, context,
     fingerprint,
 };
+use oss_session::tape::{Tape, Tee};
 #[cfg(not(target_arch = "wasm32"))]
 use oss_session::udp::UdpDriver;
 use oss_session::{Profile, RegistrationForm, Session, SessionConfig, SessionEvent, State};
@@ -100,6 +101,10 @@ fn default_client(server: &str, browser: bool) -> Profile {
     }
 }
 
+/// How much of a visit the tape keeps until the game says otherwise: five
+/// minutes.
+const DEFAULT_TAPE_MS: u32 = 5 * 60 * 1000;
+
 /// The zone's news, cached beside its maps under Continuum's name for it.
 const NEWS_FILE: &str = "news.txt";
 
@@ -123,6 +128,11 @@ enum Source {
     Replay {
         player: Box<ReplayPlayer>,
         start: Instant,
+        /// Where playback is, in milliseconds into the recording, once the game
+        /// drives the clock ([`Online::advance_replay`]: pause, speed, seeking).
+        /// Until then it runs on the wall clock from `start`, which is what the
+        /// connecting screen needs to get into the arena.
+        driven: Option<f64>,
         /// Said "end of replay" already.
         ended: bool,
     },
@@ -271,6 +281,11 @@ pub struct Online {
     reach: Option<Reach>,
     /// Redirects followed since an arena was last entered.
     redirects: u8,
+    /// The last few minutes, kept to be saved as a replay on demand (none when
+    /// playing one back).
+    tape: Option<Tape>,
+    /// Also recording to a file (`--record`).
+    to_file: bool,
 }
 
 impl Online {
@@ -370,23 +385,30 @@ impl Online {
             client_handshake(&supplied.mechanisms, &mode, &context(seed, pin, identity))
                 .map_err(|e| format!("--security {mode}: {e}"))?;
         let mut session = Session::with_negotiation(cfg, now, negotiation);
+        // Every visit keeps its last few minutes on a tape, so any moment can be
+        // saved afterwards; `--record` writes the whole visit to a file as well.
+        let started = web_time::SystemTime::now()
+            .duration_since(web_time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs())
+            .to_string();
+        let meta = [
+            ("zone", opts.server.as_str()),
+            ("player", opts.name.as_str()),
+            ("arena", opts.arena.as_deref().unwrap_or("")),
+            ("client", concat!("oss-client ", env!("CARGO_PKG_VERSION"))),
+            ("started", started.as_str()),
+        ];
+        let tape = Tape::new(DEFAULT_TAPE_MS);
+        let mut outputs: Vec<Box<dyn std::io::Write + Send>> = vec![Box::new(tape.writer())];
         if let Some(path) = &opts.record {
-            let started = web_time::SystemTime::now()
-                .duration_since(web_time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs())
-                .to_string();
-            let meta = [
-                ("zone", opts.server.as_str()),
-                ("player", opts.name.as_str()),
-                ("arena", opts.arena.as_deref().unwrap_or("")),
-                ("client", concat!("oss-client ", env!("CARGO_PKG_VERSION"))),
-                ("started", started.as_str()),
-            ];
-            let rec = Recorder::create(path, now, &meta)
-                .map_err(|e| format!("{}: {e}", path.display()))?;
-            session.record_to(rec, now);
+            let file =
+                std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            outputs.push(Box::new(std::io::BufWriter::new(file)));
             log::info!("recording to {}", path.display());
         }
+        let rec = Recorder::new(Box::new(Tee(outputs)), now, &meta)
+            .map_err(|e| format!("replay recorder: {e}"))?;
+        session.record_to(rec, now);
         Ok(Self {
             session,
             source: Source::Live(driver),
@@ -418,13 +440,30 @@ impl Online {
                 supplied: supplied.clone(),
             }),
             redirects: 0,
+            tape: Some(tape),
+            to_file: opts.record.is_some(),
         })
     }
 
     /// Plays a replay file back: the session is fed from the recording, and the game
     /// spectates, following the player who recorded it.
     pub fn open_replay(path: &Path) -> Result<Self, String> {
-        let player = ReplayPlayer::open(path)?;
+        #[cfg(target_arch = "wasm32")]
+        let data = crate::web::take_replay(&path.display().to_string())
+            .ok_or_else(|| format!("{}: no such replay", path.display()))?;
+        #[cfg(not(target_arch = "wasm32"))]
+        let data = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let name = path.file_name().map_or_else(
+            || path.display().to_string(),
+            |n| n.to_string_lossy().into_owned(),
+        );
+        Self::open_replay_bytes(&name, &data).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// [`Online::open_replay`] for a recording already in memory (the browser's,
+    /// picked on the page), `name` being what to call it.
+    pub fn open_replay_bytes(name: &str, data: &[u8]) -> Result<Self, String> {
+        let player = ReplayPlayer::from_bytes(data)?;
         let recorder = player.replay.meta_value("player").map(str::to_string);
         let session = Session::playback(SessionConfig::default(), 0);
         let secs = player.duration_ms() / 1000;
@@ -433,27 +472,20 @@ impl Online {
             source: Source::Replay {
                 player: Box::new(player),
                 start: Instant::now(),
+                driven: None,
                 ended: false,
             },
+            // Never written to while playing back; the browser has no file system,
+            // and asking it for a temporary folder panics.
+            #[cfg(not(target_arch = "wasm32"))]
             cache: MapCache::new(std::env::temp_dir()),
+            #[cfg(target_arch = "wasm32")]
+            cache: MapCache::new(PathBuf::from("maps")),
             map: None,
             seeds: None,
-            status: format!(
-                "Playing {} ({}:{:02})...",
-                path.display(),
-                secs / 60,
-                secs % 60
-            ),
+            status: format!("Playing {name} ({}:{:02})...", secs / 60, secs % 60),
             stage: Stage::Replay,
-            detail: format!(
-                "{} ({}:{:02})",
-                path.file_name().map_or_else(
-                    || path.display().to_string(),
-                    |n| n.to_string_lossy().into_owned()
-                ),
-                secs / 60,
-                secs % 60
-            ),
+            detail: format!("{name} ({}:{:02})", secs / 60, secs % 60),
             error: None,
             new_account: None,
             registration: false,
@@ -469,6 +501,8 @@ impl Online {
             server: String::new(),
             reach: None,
             redirects: 0,
+            tape: None,
+            to_file: false,
         })
     }
 
@@ -487,10 +521,72 @@ impl Online {
         }
     }
 
+    /// Playing back: where playback is and how long the recording is, in
+    /// milliseconds.
+    pub fn replay_time(&self) -> Option<(u32, u32)> {
+        match &self.source {
+            Source::Replay { player, .. } => Some((
+                self.now_ms().min(u32::MAX as u64) as u32,
+                player.duration_ms(),
+            )),
+            Source::Live(_) => None,
+        }
+    }
+
+    /// Playing back: moves the recording's clock on by `dt` of recording time.
+    /// From the first call the game drives the clock, so a pause is a `dt` of
+    /// zero and double speed is twice the frame's time.
+    pub fn advance_replay(&mut self, dt: Duration) {
+        let at = self.now_ms() as f64;
+        if let Source::Replay { driven, .. } = &mut self.source {
+            let from = driven.unwrap_or(at);
+            *driven = Some(from + dt.as_secs_f64() * 1000.0);
+        }
+    }
+
+    /// Playing back: starts the recording again from its first record, with a
+    /// fresh session, as if it had just been opened. The game treats what follows
+    /// as an arena change, and seeks forward from there.
+    pub fn rewind_replay(&mut self) {
+        let Source::Replay {
+            player,
+            driven,
+            ended,
+            ..
+        } = &mut self.source
+        else {
+            return;
+        };
+        player.rewind();
+        *driven = Some(0.0);
+        *ended = false;
+        self.follow = player.replay.meta_value("player").map(str::to_string);
+        self.session = Session::playback(SessionConfig::default(), 0);
+        self.map = None;
+        self.seeds = None;
+        self.files.clear();
+        self.early_chat.clear();
+        self.downloads = Downloads::default();
+        self.progress = None;
+    }
+
+    /// The last few minutes of this visit, ready to save ([`Tape::save`]).
+    pub fn tape(&self) -> Option<&Tape> {
+        self.tape.as_ref()
+    }
+
+    /// Recording the visit to a file (`--record`), for the HUD's marker.
+    pub fn recording_to_file(&self) -> bool {
+        self.to_file && self.session.recording()
+    }
+
     pub fn now_ms(&self) -> u64 {
         match &self.source {
             Source::Live(d) => d.now_ms(),
-            Source::Replay { start, .. } => start.elapsed().as_millis() as u64,
+            Source::Replay { start, driven, .. } => match driven {
+                Some(at) => at.max(0.0) as u64,
+                None => start.elapsed().as_millis() as u64,
+            },
         }
     }
 

@@ -2514,7 +2514,7 @@ fn screenshot_path(settings: Option<&std::path::Path>) -> std::io::Result<PathBu
 }
 
 /// `YYYY-MM-DD-HHMMSS` (UTC) for seconds since 1970.
-fn utc_stamp(secs: u64) -> String {
+pub(crate) fn utc_stamp(secs: u64) -> String {
     let days = (secs / 86_400) as i64;
     let rem = secs % 86_400;
     // Days to civil date (Howard Hinnant's algorithm).
