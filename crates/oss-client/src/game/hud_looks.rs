@@ -79,16 +79,19 @@ pub fn strip_x(age: f32, view_w: f32) -> f32 {
 
 // ---- drawing ------------------------------------------------------------------------------------
 
-/// `s` in the HUD font at `scale`, tinted, centred on `cx`.
+/// `s` in the HUD font at `scale`, tinted, centred on `cx` (`rgba` already through [`palette`]).
 pub fn text_scaled(c: &Canvas, r: &mut Renderer, cx: f32, y: f32, scale: f32, rgba: [f32; 4], s: &str) {
-    // The zone picked this colour; a colour-blind palette moves it onto the
-    // player's own colour of the same meaning.
-    let rgba = crate::game::access::palette_rgba(crate::game::access::palette(), rgba);
     let w = 8.0 * scale;
     let x0 = (cx - s.chars().count() as f32 * w / 2.0).floor();
     for (i, ch) in s.chars().enumerate() {
         c.glyph(r, x0 + i as f32 * w, y, scale, rgba, ch);
     }
+}
+
+/// The zone picked this colour; a colour-blind palette moves it onto the player's own colour of the
+/// same meaning. Every look maps its colours once, here, before drawing text or shapes.
+fn palette(rgba: [f32; 4]) -> [f32; 4] {
+    crate::game::access::palette_rgba(crate::game::access::palette(), rgba)
 }
 
 fn with_alpha(mut c: [f32; 4], a: f32) -> [f32; 4] {
@@ -98,7 +101,6 @@ fn with_alpha(mut c: [f32; 4], a: f32) -> [f32; 4] {
 
 /// Seven-segment digits (and `:` `.`) centred on `cx`, with a soft glow.
 fn digital(c: &Canvas, r: &mut Renderer, cx: f32, y: f32, scale: f32, rgba: [f32; 4], s: &str) {
-    let rgba = crate::game::access::palette_rgba(crate::game::access::palette(), rgba);
     let (w, h, t): (f32, f32, f32) = (10.0 * scale, 18.0 * scale, (2.0 * scale).max(1.0));
     let cell = |ch: char| if ch == ':' || ch == '.' { w * 0.5 } else { w + 2.0 * scale };
     let total: f32 = s.chars().map(cell).sum();
@@ -164,8 +166,9 @@ pub fn draw_timer(
     counting_down: bool,
 ) {
     let text = super::dare_hud::timer_text(value);
+    let rgba = palette(rgba);
     // the last ten seconds of a countdown turn red
-    let urgent = if counting_down && value < 10.0 { RED } else { rgba };
+    let urgent = if counting_down && value < 10.0 { palette(RED) } else { rgba };
     let k: f32 = if large { 1.5 } else { 1.0 };
     match look {
         BIG_CENTRE => {
@@ -223,6 +226,7 @@ pub fn draw_timer(
 
 /// A line of text (score line, lives) in its look, top centre at (cx, y).
 pub fn draw_text(c: &Canvas, r: &mut Renderer, cx: f32, y: f32, look: u8, large: bool, rgba: [f32; 4], text: &str) {
+    let rgba = palette(rgba);
     let scale = if large { 2.0 } else { 1.0 };
     if look == DIGITAL {
         // the HUD font with a glow behind it
@@ -245,6 +249,7 @@ pub fn draw_banner(
     place: Option<(f32, f32)>,
 ) {
     let scale = if large { 3.0 } else { 2.0 };
+    let rgba = palette(rgba);
     // fade out over the last half second
     let col = with_alpha(rgba, (left * 2.0).clamp(0.0, 1.0));
     let (cx, y) = place.unwrap_or(((c.view_w / 2.0).floor(), (c.view_h * 0.3).floor()));
