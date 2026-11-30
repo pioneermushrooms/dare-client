@@ -341,6 +341,9 @@ pub fn lerp_direction(prev: u32, cur: u32, t: f32) -> u8 {
     (r / 1000) as u8
 }
 
+/// How much of an explosion is left with the flash cap at nought.
+const FLASH_FLOOR: f32 = 0.2;
+
 /// Draws everything in world space.
 pub fn draw_world(s: &Sandbox, c: &Canvas, ui: &Canvas, r: &mut Renderer, alpha: f32) {
     let a = &s.art;
@@ -351,6 +354,13 @@ pub fn draw_world(s: &Sandbox, c: &Canvas, ui: &Canvas, r: &mut Renderer, alpha:
     // LVZ below everything (the starfield is drawn separately, underneath).
     for layer in [layer::BELOW_ALL, layer::AFTER_BACKGROUND] {
         s.lvz.draw(layer, c, ui, r, t, &s.screen_refs);
+    }
+    // The player's cap on the backdrop's brightness: a veil over the starfield
+    // and the zone's background images, under the map and everything on it.
+    let clarity = crate::game::clarity::current();
+    let veil = 1.0 - clarity.background_factor();
+    if veil > 0.0 {
+        c.rect(r, 0.0, 0.0, c.view_w, c.view_h, [0.0, 0.0, 0.0, veil]);
     }
 
     // --- Tiles -------------------------------------------------------------------------
@@ -644,7 +654,16 @@ pub fn draw_world(s: &Sandbox, c: &Canvas, ui: &Canvas, r: &mut Renderer, alpha:
         };
         let (fw, fh, dur) = e.kind.params();
         if let Some(region) = once_frame(sheet, fw, fh, dur, t - e.start) {
-            c.world_centered(r, region, e.x, e.y);
+            // The player's flash cap. An explosion still shows faintly at
+            // nought, because where one went off is part of the game.
+            let alpha = FLASH_FLOOR + (1.0 - FLASH_FLOOR) * clarity.flash_factor();
+            c.world_tint(
+                r,
+                region,
+                centered(e.x, region.w),
+                centered(e.y, region.h),
+                [1.0, 1.0, 1.0, alpha],
+            );
         }
     }
 

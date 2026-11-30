@@ -22,7 +22,7 @@ so a screenshot taken after another one shows a local path; use `--screenshot` (
 
 Most of the file can be changed from inside the client. Press **F2** (or click **Options**) on
 the start-up screen, or **Esc then O** in the game. The window is drawn in the game's own box:
-the sections down the left — Video, HUD, Audio, Accessibility, Keys, Gamepad, Macros — and the
+the sections down the left — Video, HUD, Audio, Accessibility, Clarity, Keys, Gamepad, Macros — and the
 picked section's settings on the right.
 
 | Section | Holds |
@@ -30,12 +30,15 @@ picked section's settings on the right.
 | Video | Zoom (Auto, or 1x to 8x in fine steps, shown as how many tiles of the map fit on screen), fullscreen, vsync |
 | HUD | HUD size, radar size, radar zoom, names on ships, chat lines, name column, frame rate |
 | Audio | Mute, volume, voice volume |
-| Accessibility | Colour palette, Enter to chat |
-| Keys | The keys for every action: Change, Add or Clear each one, or restore Continuum's defaults |
-| Gamepad | The button for every action: Change or Clear each one, or restore the default layout |
+| Accessibility | Colour palette, chat backing, chat text size, window size, speak chat, Enter to chat, voice |
+| Clarity | The most background brightness, flashes, screen shake, zone lighting and bloom you will take, and reduce motion |
+| Keys | The keys for every action: Change, Add or Clear each one, or restore Continuum's defaults. A key two actions share is marked `!` in red, with what it clashes with at the foot |
+| Gamepad | The button for every action: Change or Clear each one, or restore the default layout. A shared button is marked the same way |
 | Macros | Keys that send a line of chat: add one, type its line, or remove it |
 
-It works fully from the keyboard and fully from the pointer:
+It works fully from the keyboard, fully from the pointer, and fully from a gamepad (the
+D-pad moves and changes, A is Enter, B is Esc, the shoulder buttons change section and Start
+saves):
 
 | Key | Does | With the pointer |
 |---|---|---|
@@ -67,7 +70,35 @@ the pilot's account holds still win over the browser's copy.
 Enter opens the chat line and V opens the voice menu. Off, every key types straight into chat
 as in SubSpace and Continuum, and the voice menu is not available.
 
-`[accessibility] palette` picks a colour-blind or high-contrast palette.
+`[accessibility] palette` picks a colour-blind or high-contrast palette: `standard`,
+`deuteranopia`, `protanopia`, `tritanopia` or `high_contrast`. It recolours chat and every
+other text, names on ships (team and enemy), the radar's dots and the energy bar, and it
+moves colours a zone picks for its own HUD text onto the palette's colour of the same
+meaning, so a zone's red warning is still your red warning.
+
+The rest of `[accessibility]`:
+
+| Key | Values | Does |
+|---|---|---|
+| `chat_size` | 100-300, in 25s | Chat text, in percent of the HUD's size. Fewer lines fit as it grows |
+| `menu_size` | 100-300, in 25s | The settings window, as far as the screen has room |
+| `text_backing` | true / false | A dark plate behind each line of chat |
+| `speech` | `off`, `private`, `team`, `all` | Chat read aloud: in the browser by its own speech synthesis, on a desktop by `say` (macOS), `spd-say` (Linux) or Windows speech. Each level includes the ones before it |
+
+## Clarity
+
+`[clarity]` holds the player's caps. **A zone never overrides them**: each is the most of what
+the zone or the game asks for that you will take, in percent, 0-100 in tens. 100 is as asked
+and 0 is none.
+
+| Key | Caps |
+|---|---|
+| `background` | The starfield and the zone's background images |
+| `flash` | Explosions and glows (an explosion still shows faintly at 0, since where it went off is part of the game) |
+| `shake` | The screen shake from a bomb hit |
+| `light` | A zone's lighting |
+| `bloom` | A zone's bloom |
+| `reduce_motion` | true: no shake, nothing pulsing or blinking, a still warp tunnel while connecting |
 
 `[video] scale` is the world's zoom: screen pixels to each game pixel, 0 for the display's
 own (2 on a high-DPI screen). Between 1 and 2 it moves in eighths, then quarters up to 4,

@@ -683,7 +683,8 @@ impl Sandbox {
         if self.jitter_left <= 0.0 || total <= 0.0 {
             return (0.0, 0.0);
         }
-        let strength = self.jitter_left / total;
+        // The player's shake cap; none at all with motion reduced.
+        let strength = self.jitter_left / total * super::clarity::current().shake_factor();
         let reach = total.min(2.0) * 16.0 * strength;
         let t = self.world.tick as f32;
         ((t * 0.75).sin() * reach, (t * 0.63).sin() * reach)
@@ -1936,6 +1937,7 @@ impl Sandbox {
                     if name.is_none() && self.settings_chat(&text) {
                         continue;
                     }
+                    super::access::speak(kind, name.as_deref(), &text);
                     self.chat_message(kind, name, text);
                 }
                 SessionEvent::IncomingFile { name, data } => self.incoming_file(&name, &data),
@@ -3063,7 +3065,12 @@ impl Sandbox {
         let mut ui = Canvas::new(&self.art, self.atlas, r.size(), self.hud_scale(), cam);
         ui.tints = tints;
         ui.radar_size = self.radar_factors().0;
-        let chat_top = ui.view_h - 16.0 - self.chat.visible_rows(ui.view_h, false) as f32 * 12.0;
+        // The chat log at the player's own chat size, over the HUD's.
+        let chat_scale = self.hud_scale() * super::access::current().chat_factor();
+        let mut chat_c = Canvas::new(&self.art, self.atlas, r.size(), chat_scale, cam);
+        chat_c.tints = tints;
+        let chat_rows = self.chat.visible_rows(chat_c.view_h, false) as f32;
+        let chat_top = (chat_c.view_h - 16.0 - chat_rows * 12.0) * chat_c.scale / ui.scale.max(1.0);
         self.radar_line = hud::radar_text(ui.cam.0, ui.cam.1);
         self.screen_refs = hud::screen_refs(
             &ui,
@@ -3090,7 +3097,7 @@ impl Sandbox {
             self.statbox_corner = (0.0, 0.0);
         }
         if self.hud_shows(HudPart::Chat) {
-            self.draw_log(&ui, r);
+            self.draw_log(&chat_c, r);
         }
         self.lvz.draw(layer::AFTER_CHAT, &c, &ui, r, clock, &refs);
         self.lvz.draw(layer::TOP_MOST, &c, &ui, r, clock, &refs);
@@ -3266,7 +3273,12 @@ impl Sandbox {
             rows = rows.saturating_sub(wrapped.len());
             y -= 12.0 * (wrapped.len() - 1) as f32;
             for (i, part) in wrapped.iter().enumerate() {
-                let cursor = if i + 1 == wrapped.len() && (self.clock * 2.0).fract() < 0.5 {
+                let lit = super::clarity::current().blink((self.clock * 2.0).fract() < 0.5);
+                if super::access::current().text_backing {
+                    let w = (part.chars().count() + 1) as f32 * 8.0 + 4.0;
+                    c.rect(r, 2.0, y + i as f32 * 12.0 - 1.0, w, 13.0, CHAT_BACKING);
+                }
+                let cursor = if i + 1 == wrapped.len() && lit {
                     "_"
                 } else {
                     ""
@@ -3281,7 +3293,19 @@ impl Sandbox {
             }
             y -= 14.0;
         }
+        let backing = super::access::current().text_backing;
         for line in self.chat.lines(width, rows).iter().rev() {
+            if backing {
+                let chars = line.prefix.chars().count() + line.text.chars().count();
+                c.rect(
+                    r,
+                    2.0,
+                    y - 1.0,
+                    chars as f32 * 8.0 + 4.0,
+                    13.0,
+                    CHAT_BACKING,
+                );
+            }
             if !line.prefix.is_empty() {
                 c.text(r, 4.0, y, line.prefix_color, &line.prefix);
             }
@@ -3378,6 +3402,10 @@ fn chat_width(c: &Canvas) -> usize {
 
 /// `me_id` while playing a replay: no real player, so everyone is a remote ship.
 const REPLAY_VIEWER: u16 = u16::MAX - 1;
+
+/// The plate behind each line of chat with text backing on: dark enough for
+/// any colour of text to read over any map.
+const CHAT_BACKING: [f32; 4] = [0.0, 0.0, 0.0, 0.7];
 
 /// Adds your own ship to an online world; as a spectator it is a hidden placeholder.
 /// Where a team spawns, as (centre tile, radius in tiles), following nullspace:
