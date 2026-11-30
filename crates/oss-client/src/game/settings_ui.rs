@@ -847,7 +847,14 @@ impl SettingsUi {
             }
             Row::Speech => {
                 use crate::game::access::Speech;
-                self.cfg.access.speech = cycle(&Speech::ALL, self.cfg.access.speech, dir, wrap);
+                let before = self.cfg.access.speech;
+                self.cfg.access.speech = cycle(&Speech::ALL, before, dir, wrap);
+                // A sample, so the player hears what chat will sound like
+                // rather than waiting for someone to speak.
+                #[cfg(not(test))]
+                if self.cfg.access.speech != before && self.cfg.access.speech != Speech::Off {
+                    crate::game::access::say("Chat will be read aloud like this.");
+                }
             }
             Row::Cap(key) => {
                 if let Some(v) = self.cap_mut(key) {
@@ -1048,7 +1055,7 @@ impl SettingsUi {
             Row::ChatSize => "Chat text size".into(),
             Row::MenuSize => "Window size".into(),
             Row::TextBacking => "Chat backing".into(),
-            Row::Speech => "Read chat aloud".into(),
+            Row::Speech => "Speak chat".into(),
             Row::Cap(k) => cap_label(k).into(),
             Row::ReduceMotion => "Reduce motion".into(),
             Row::Key(a) | Row::Pad(a) => action_title(a),
@@ -1099,7 +1106,7 @@ impl SettingsUi {
                 .into()
             }
             Row::Cap(k) => match self.cap(k) {
-                100 => "100% (as the zone has it)".into(),
+                100 => "100% (no cap)".into(),
                 0 => "None".into(),
                 n => format!("{n}% at most"),
             },
