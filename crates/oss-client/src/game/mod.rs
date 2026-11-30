@@ -14,6 +14,7 @@ pub mod default_map;
 pub mod flags;
 pub mod hud;
 pub mod input;
+pub mod lighting;
 pub mod login;
 pub mod lvz;
 pub mod offline_tutorial;
