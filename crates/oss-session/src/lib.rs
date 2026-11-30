@@ -2745,7 +2745,8 @@ pub const DARE_HUD: u8 = 0x3F;
 
 /// The hello sent on entering an arena: type, version 1, capabilities (timers | banners | zone tables).
 pub fn dare_hello_bytes() -> [u8; 4] {
-    [DARE_HUD, 1, 7, 0]
+    // timers 1, banners 2, tables 4, timers and boards on the map 8
+    [DARE_HUD, 1, 15, 0]
 }
 
 #[cfg(test)]
@@ -3431,7 +3432,7 @@ mod tests {
     // arena; zone packets on 0x3F come up whole as SessionEvent::DareHud.
     #[test]
     fn dare_hello_is_type_version_and_caps() {
-        assert_eq!(dare_hello_bytes(), [0x3F, 1, 7, 0]);
+        assert_eq!(dare_hello_bytes(), [0x3F, 1, 15, 0]); // timers, banners, tables, map
     }
 
     #[test]
