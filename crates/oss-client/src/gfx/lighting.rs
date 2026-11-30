@@ -44,9 +44,10 @@ use super::{Region, TextureId, Vertex};
 pub const MAX_LIGHTS: usize = 256;
 
 /// How much of a light's colour the lit pass adds to a surface at its centre, at
-/// a level of 100%: a wall at the heart of a bomb's light is about twice as
-/// bright, never white, since a light is scaled by its sprite's own brightness.
-const LIT_GAIN: f32 = 1.2;
+/// a level of 100%. At the client's own 60% a wall right beside a bomb is lit to
+/// nearly twice its brightness; the reach is kept short, so the light marks the
+/// wall a shot is passing rather than the area round it.
+const LIT_GAIN: f32 = 1.6;
 
 /// The client's own lighting level, in percent, for a zone that sets none.
 pub const DEFAULT_INTENSITY: u32 = 60;
@@ -204,21 +205,21 @@ impl Kind {
     /// there to say "something is here", not to light the map round every ship.
     pub fn default_light(self) -> KindLight {
         let (radius, strength) = match self {
-            Kind::Bullets => (36.0, 0.45),
-            Kind::Shrapnel => (24.0, 0.3),
-            Kind::Bombs => (96.0, 0.85),
-            Kind::Mines => (72.0, 0.55),
-            Kind::Explode0 => (56.0, 0.7),
-            Kind::Explode1 => (160.0, 1.0),
-            Kind::Explode2 => (140.0, 1.0),
-            Kind::Empburst => (140.0, 0.8),
-            Kind::Warp => (110.0, 0.8),
-            Kind::Exhaust => (28.0, 0.22),
-            Kind::Rocket => (44.0, 0.4),
-            Kind::Ships => (44.0, 0.12),
-            Kind::Warppnt => (28.0, 0.35),
-            Kind::Repel => (90.0, 0.6),
-            Kind::Powerb => (30.0, 0.35),
+            Kind::Bullets => (26.0, 0.45),
+            Kind::Shrapnel => (16.0, 0.3),
+            Kind::Bombs => (68.0, 0.85),
+            Kind::Mines => (50.0, 0.55),
+            Kind::Explode0 => (40.0, 0.7),
+            Kind::Explode1 => (112.0, 1.0),
+            Kind::Explode2 => (98.0, 1.0),
+            Kind::Empburst => (98.0, 0.8),
+            Kind::Warp => (76.0, 0.8),
+            Kind::Exhaust => (20.0, 0.22),
+            Kind::Rocket => (30.0, 0.4),
+            Kind::Ships => (30.0, 0.12),
+            Kind::Warppnt => (20.0, 0.35),
+            Kind::Repel => (62.0, 0.6),
+            Kind::Powerb => (20.0, 0.35),
         };
         KindLight { radius, strength }
     }
