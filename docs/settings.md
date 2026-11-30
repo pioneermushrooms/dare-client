@@ -30,7 +30,7 @@ picked section's settings on the right.
 | Video | Zoom (Auto, or 1x to 8x in fine steps, shown as how many tiles of the map fit on screen), fullscreen, vsync |
 | HUD | HUD size, radar size, radar zoom, names on ships, chat lines, name column, frame rate |
 | Audio | Mute, volume, voice volume |
-| Accessibility | Colour palette, chat backing, chat text size, window size, read chat aloud, Enter to chat, voice |
+| Accessibility | Colour palette, chat backing, chat text size, window size, speak chat, Enter to chat, voice |
 | Clarity | The most background brightness, flashes, screen shake, zone lighting and bloom you will take, and reduce motion |
 | Keys | The keys for every action: Change, Add or Clear each one, or restore Continuum's defaults. A key two actions share is marked `!` in red, with what it clashes with at the foot |
 | Gamepad | The button for every action: Change or Clear each one, or restore the default layout. A shared button is marked the same way |
