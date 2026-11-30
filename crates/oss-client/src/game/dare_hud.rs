@@ -13,6 +13,7 @@
 //! - `02` timer clear: id u8
 //! - `03` banner: ms u16, style u8, rgba u32, text
 //! - `04` clear all
+//! - `05` text set: id u8, anchor u8, dx i16, dy i16, style u8, rgba u32, text (stays until `02` clears its id)
 
 use std::collections::BTreeMap;
 
@@ -43,10 +44,22 @@ struct Banner {
     rgba: [f32; 4],
 }
 
-/// The zone's timers and banner, as last told.
+/// A line of text that stays on screen (a score line, your lives).
+#[derive(Debug, Clone, PartialEq)]
+struct Text {
+    text: String,
+    anchor: u8,
+    dx: i16,
+    dy: i16,
+    large: bool,
+    rgba: [f32; 4],
+}
+
+/// The zone's timers, texts and banner, as last told.
 #[derive(Debug, Default)]
 pub struct DareHud {
     timers: BTreeMap<u8, Timer>,
+    texts: BTreeMap<u8, Text>,
     banner: Option<Banner>,
 }
 
@@ -141,7 +154,9 @@ impl DareHud {
                 self.timers.insert(id, t);
             }
             2 => {
-                self.timers.remove(&r.u8()?);
+                let id = r.u8()?;
+                self.timers.remove(&id);
+                self.texts.remove(&id);
             }
             3 => {
                 let ms = r.u16()? as f32 / 1000.0;
@@ -155,6 +170,12 @@ impl DareHud {
                 });
             }
             4 => self.clear(),
+            5 => {
+                let id = r.u8()?;
+                let (anchor, dx, dy, style, color) = (r.u8()?, r.i16()?, r.i16()?, r.u8()?, r.u32()?);
+                let text = r.text()?;
+                self.texts.insert(id, Text { text, anchor: anchor.min(11), dx, dy, large: style == 1, rgba: rgba(color) });
+            }
             _ => return None,
         }
         Some(())
@@ -163,6 +184,7 @@ impl DareHud {
     /// Forget everything (a new arena: the zone resends what is live after the hello).
     pub fn clear(&mut self) {
         self.timers.clear();
+        self.texts.clear();
         self.banner = None;
     }
 
@@ -180,6 +202,12 @@ impl DareHud {
             .iter()
             .map(|(&id, t)| (id, t.label.clone(), timer_text(Self::value(t, now))))
             .collect()
+    }
+
+    /// The texts on screen, by id (for tests).
+    #[cfg(test)]
+    pub fn texts(&self) -> Vec<(u8, String)> {
+        self.texts.iter().map(|(&id, t)| (id, t.text.clone())).collect()
     }
 
     /// The banner's text while it shows.
@@ -210,6 +238,10 @@ impl DareHud {
                 t.rgba
             };
             text_scaled(c, r, cx, y, scale, col, &timer_text(value));
+        }
+        for t in self.texts.values() {
+            let (rx, ry) = refs[t.anchor as usize];
+            text_scaled(c, r, rx + t.dx as f32, ry + t.dy as f32, if t.large { 2.0 } else { 1.0 }, t.rgba, &t.text);
         }
         if let Some(b) = self.banner.as_ref().filter(|b| now < b.until) {
             let scale = if b.large { 3.0 } else { 2.0 };
@@ -306,6 +338,31 @@ mod tests {
         assert!(!h.apply(&[0x3F, 99], 0.0));
         assert!(!h.apply(&[0x3E, 4], 0.0));
         assert_eq!(h.lines(0.0).len(), 1);
+    }
+
+    /// The same bytes dare-zone's DareHudTests.text_bytes checks.
+    const RED_2: [u8; 19] = [0x3F, 5, 3, 6, 0xFD, 0xFF, 20, 0, 1, 0x44, 0x33, 0x22, 0x11, 5, b'R', b'e', b'd', b' ', b'2'];
+
+    #[test]
+    fn a_text_stays_until_cleared() {
+        let mut h = DareHud::default();
+        assert!(h.apply(&RED_2, 0.0));
+        assert_eq!(h.texts(), vec![(3, "Red 2".to_string())]);
+        assert!(h.lines(1000.0).is_empty()); // a text isn't a timer
+        assert!(h.apply(&[0x3F, 2, 3], 5.0));
+        assert!(h.texts().is_empty());
+        h.apply(&RED_2, 0.0);
+        assert!(h.apply(&[0x3F, 4], 0.0));
+        assert!(h.texts().is_empty());
+    }
+
+    #[test]
+    fn short_text_packets_change_nothing() {
+        let mut h = DareHud::default();
+        for n in 0..RED_2.len() {
+            assert!(!h.apply(&RED_2[..n], 0.0), "cut at {n}");
+        }
+        assert!(h.texts().is_empty());
     }
 
     #[test]
