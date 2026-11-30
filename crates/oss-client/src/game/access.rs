@@ -142,7 +142,7 @@ impl Access {
     }
 
     /// Its lines of the `[accessibility]` section, after the palette's.
-    pub fn to_text(&self) -> String {
+    pub fn to_text(self) -> String {
         format!(
             "chat_size = {}     ; chat text, {}-{} percent of the HUD's size\n\
              menu_size = {}     ; the settings window, {}-{} percent\n\
