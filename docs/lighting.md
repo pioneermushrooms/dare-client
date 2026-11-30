@@ -2,7 +2,7 @@
 
 Shots, mines, explosions, thrust, warps and ships cast light on the walls and map objects
 round them. It is an experimental client extension: a zone that says nothing still gets it,
-at the player's own levels, and Continuum players see the classic game.
+in the client's own look, and Continuum players see the classic game.
 
 ## What it does, and what it never does
 
@@ -20,19 +20,22 @@ A light's colour is its sprite's own: a red bomb lights red, a blue one blue. A 
 strength follows the sprite's brightness, so an explosion's light fades with its last frames.
 A cloaked ship's light fades faster than the ship does.
 
-## The player's clarity cap
+## The player's clarity caps
 
-Video section of the settings window, or `[lighting]` in the settings file:
+Lighting answers to the player's own caps in the Clarity section of the settings window
+(`[clarity]` in the settings file; see [settings.md](settings.md#clarity)). Each is a share of
+what the zone asks for, so a cap can only ever lower the look:
 
-| Setting | File key | Range | Default | What it caps |
-|---|---|---|---|---|
-| Lighting | `intensity` | 0–100 | 60 | Light from shots and explosions on the walls round them. 0 = off |
-| Glow | `bloom` | 0–100 | 40 | Pixels a zone marks as glowing (emissive masks, below). 0 = off |
-| Background | `background` | 0–100 | 100 | The starfield's brightness |
+| Cap | What it scales |
+|---|---|
+| `light` | The light on surfaces. 0 = no lighting, the classic look |
+| `bloom` | The glow of a zone's emissive masks (below). 0 = none |
+| `flash` | The light from explosions, warps and repels, on top of `light` |
+| `background` | The starfield, after the zone's own `background` level |
 
-These are the **most** a zone may show. A zone that sets nothing gets exactly these levels; a
-zone that sets its own look gets the lesser of the two for each, so it can tone the look down
-but never up.
+The zone sets the look; a zone that sets nothing gets the client's own: lighting at 60%,
+glow at 40%, the starfield as it is. The levels a frame is drawn with are the zone's (or
+the client's) times the player's caps.
 
 ## What a zone supplies
 
@@ -46,10 +49,10 @@ Lines are `key = value`; `;` and `#` start a comment; `[section]` lines are igno
 keys and bad values are skipped and logged.
 
 ```ini
-; The zone's look, held under each player's caps.
-intensity = 50        ; percent, 0-100
-bloom = 30            ; percent, 0-100
-background = 70       ; percent, 0-100
+; The zone's look, scaled by each player's clarity caps.
+intensity = 50        ; percent, 0-100 (the client's own: 60)
+bloom = 30            ; percent, 0-100 (the client's own: 40)
+background = 70       ; percent, 0-100 (the client's own: 100)
 
 ; Per kind of light: radius in game pixels (0-256), strength in percent (0-100),
 ; colour as RRGGBB (or "sprite" for the sprite's own colour).

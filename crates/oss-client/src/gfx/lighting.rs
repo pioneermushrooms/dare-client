@@ -76,6 +76,7 @@ impl Default for Caps {
     }
 }
 
+#[cfg(test)]
 impl Caps {
     /// The classic look: no lighting, no glow.
     pub const CLASSIC: Caps = Caps {
@@ -102,7 +103,13 @@ impl Levels {
     /// the zone asked for.
     pub fn new(look: &Look, caps: Caps) -> Self {
         let pct = |v: u32| v.min(100) as f32 / 100.0;
-        let cap = |c: f32| if c.is_finite() { c.clamp(0.0, 1.0) } else { 0.0 };
+        let cap = |c: f32| {
+            if c.is_finite() {
+                c.clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
+        };
         Self {
             intensity: pct(look.intensity.unwrap_or(DEFAULT_INTENSITY)) * cap(caps.light),
             bloom: pct(look.bloom.unwrap_or(DEFAULT_BLOOM)) * cap(caps.bloom),
@@ -902,12 +909,28 @@ mod tests {
         };
         let mut bang = lighting_with(Some(Kind::Explode2));
         bang.begin(caps, 0);
-        bang.observe(TextureId::for_test(0), region(0, 0, 2, 2), 0.0, 0.0, 2.0, 2.0, [1.0; 4]);
+        bang.observe(
+            TextureId::for_test(0),
+            region(0, 0, 2, 2),
+            0.0,
+            0.0,
+            2.0,
+            2.0,
+            [1.0; 4],
+        );
         bang.end(1);
         assert!(bang.lights.is_empty(), "no flash, no explosion light");
         let mut bomb = lighting_with(Some(Kind::Bombs));
         bomb.begin(caps, 0);
-        bomb.observe(TextureId::for_test(0), region(0, 0, 2, 2), 0.0, 0.0, 2.0, 2.0, [1.0; 4]);
+        bomb.observe(
+            TextureId::for_test(0),
+            region(0, 0, 2, 2),
+            0.0,
+            0.0,
+            2.0,
+            2.0,
+            [1.0; 4],
+        );
         bomb.end(1);
         assert_eq!(bomb.lights.len(), 1);
     }
