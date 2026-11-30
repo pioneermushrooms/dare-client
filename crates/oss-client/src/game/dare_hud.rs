@@ -25,6 +25,7 @@
 
 use std::collections::BTreeMap;
 
+use super::hud_looks as looks;
 use super::lvz::ScreenRefs;
 use super::view::Canvas;
 use crate::gfx::Renderer;
@@ -343,58 +344,76 @@ impl DareHud {
             .map(|b| b.text.as_str())
     }
 
-    /// Draws the timers at their screen references (label above the time, both
-    /// centred on the reference's x plus dx), and the banner across the screen's upper third.
+    /// Draws the timers and texts at their screen references (their box's top centre at the
+    /// reference plus the offset) in their looks, and the banner.
     pub fn draw(&self, c: &Canvas, r: &mut Renderer, refs: &ScreenRefs, now: f32) {
         for t in self.timers.values() {
             let (rx, ry) = refs[t.anchor as usize];
-            let cx = rx + t.dx as f32;
-            let mut y = ry + t.dy as f32;
-            if !t.label.is_empty() {
-                text_scaled(c, r, cx, y, 1.0, t.rgba, &t.label);
-                y += 12.0;
-            }
-            let scale = if t.large { 2.0 } else { 1.0 };
-            let value = Self::value(t, now);
-            // the last ten seconds of a countdown turn red
-            let col = if !t.counts_up && t.paused.is_none() && value < 10.0 {
-                [1.0, 0.35, 0.35, 1.0]
-            } else {
-                t.rgba
-            };
-            text_scaled(c, r, cx, y, scale, col, &timer_text(value));
+            let raw = if t.counts_up { now - t.at } else { t.at - now };
+            let counting_down = !t.counts_up && t.paused.is_none();
+            looks::draw_timer(
+                c,
+                r,
+                rx + t.dx as f32,
+                ry + t.dy as f32,
+                t.look,
+                t.large,
+                t.rgba,
+                &t.label,
+                Self::value(t, now),
+                t.paused.unwrap_or(raw),
+                t.total,
+                counting_down,
+            );
         }
         for t in self.texts.values() {
             let (rx, ry) = refs[t.anchor as usize];
-            text_scaled(c, r, rx + t.dx as f32, ry + t.dy as f32, if t.large { 2.0 } else { 1.0 }, t.rgba, &t.text);
+            looks::draw_text(c, r, rx + t.dx as f32, ry + t.dy as f32, t.look, t.large, t.rgba, &t.text);
         }
         if let Some(b) = self.banner.as_ref().filter(|b| now < b.until) {
-            let scale = if b.large { 3.0 } else { 2.0 };
-            // fade out over the last half second
-            let mut col = b.rgba;
-            col[3] *= ((b.until - now) * 2.0).clamp(0.0, 1.0);
-            text_scaled(
-                c,
-                r,
-                (c.view_w / 2.0).floor(),
-                (c.view_h * 0.3).floor(),
-                scale,
-                col,
-                &b.text,
-            );
+            let place = b.place.map(|(a, dx, dy)| {
+                let (rx, ry) = refs[a as usize];
+                (rx + dx as f32, ry + dy as f32)
+            });
+            looks::draw_banner(c, r, b.look, b.large, b.rgba, &b.text, now - b.at, b.until - now, place);
         }
     }
-}
 
-/// `s` in the HUD font at `scale`, tinted, centred on `cx`.
-fn text_scaled(c: &Canvas, r: &mut Renderer, cx: f32, y: f32, scale: f32, rgba: [f32; 4], s: &str) {
-    // The zone picked this colour; a colour-blind palette moves it onto the
-    // player's own colour of the same meaning.
-    let rgba = crate::game::access::palette_rgba(crate::game::access::palette(), rgba);
-    let w = 8.0 * scale;
-    let x0 = (cx - s.chars().count() as f32 * w / 2.0).floor();
-    for (i, ch) in s.chars().enumerate() {
-        c.glyph(r, x0 + i as f32 * w, y, scale, rgba, ch);
+    /// Draws the timers and boards at their map spots (centred there), when on screen.
+    /// `world` turns map pixels into screen pixels; `ui` draws.
+    pub fn draw_map(&self, world: &Canvas, ui: &Canvas, r: &mut Renderer, now: f32) {
+        let on_screen = |ux: f32, uy: f32, w: f32, h: f32| {
+            ux + w / 2.0 >= 0.0 && ux - w / 2.0 <= ui.view_w && uy + h / 2.0 >= 0.0 && uy - h / 2.0 <= ui.view_h
+        };
+        for t in self.map_timers.values() {
+            let (w, h) = looks::timer_size(t.look, t.large, &t.label);
+            let (ux, uy) = world.world_to_ui(t.x, t.y);
+            if !on_screen(ux, uy, w, h) {
+                continue;
+            }
+            let raw = if t.counts_up { now - t.at } else { t.at - now };
+            looks::draw_timer(
+                ui,
+                r,
+                ux.floor(),
+                (uy - h / 2.0).floor(),
+                t.look,
+                t.large,
+                t.rgba,
+                &t.label,
+                Self::map_value(t, now),
+                t.paused.unwrap_or(raw),
+                t.total,
+                !t.counts_up && t.paused.is_none(),
+            );
+        }
+        for b in self.boards.values() {
+            let (w, h) = looks::board_size(b.large, &b.title, &b.lines);
+            let (ux, uy) = world.world_to_ui(b.x, b.y);
+            if on_screen(ux, uy, w, h) {
+                looks::draw_board(ui, r, ux.floor(), (uy - h / 2.0).floor(), b.look, b.large, &b.title, &b.lines);
+            }
+        }
     }
 }
 
