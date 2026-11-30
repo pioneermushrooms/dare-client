@@ -1604,11 +1604,18 @@ impl App {
         {
             self.last_frame = frame_at;
         }
+        // Gamepad buttons that drive the settings window, as the keys they
+        // stand for (see `access::pad_stroke`).
+        let mut pad_keys = Vec::new();
         if let Some(g) = self.gilrs.as_mut() {
             while let Some(ev) = g.next_event() {
                 let pressed = self.input.gamepad(ev.event);
-                if let (Some(b), Some(ui)) = (pressed, self.settings.as_mut()) {
-                    ui.capture_pad(b);
+                if let (Some(b), Some(ui)) = (pressed, self.settings.as_mut())
+                    && !ui.capture_pad(b)
+                    && !ui.capturing()
+                    && let Some(key) = crate::game::access::pad_stroke(b)
+                {
+                    pad_keys.push(key);
                 }
             }
         }
@@ -1676,11 +1683,17 @@ impl App {
             let strokes = self.input.take_strokes();
             self.input.take_edges();
             let mut action = ui.input(&strokes, self.input.shift(), self.input.ctrl());
+            for (stroke, shift, ctrl) in pad_keys {
+                if action == UiAction::None {
+                    action = ui.input(&[stroke], shift, ctrl);
+                }
+            }
             if std::mem::take(&mut self.clicked)
                 && action == UiAction::None
                 && let Some((mx, my)) = cursor
             {
-                action = ui.click(mx, my);
+                let k = ui.zoom();
+                action = ui.click(mx / k, my / k);
             }
             match action {
                 UiAction::None => {}
@@ -1688,6 +1701,15 @@ impl App {
                 UiAction::Save => self.save_settings(),
             }
         }
+        // The player's accessibility settings and clarity caps in force: the
+        // window's while it is open, so each is seen as it is picked, and the
+        // saved ones otherwise.
+        let shown = self
+            .settings
+            .as_ref()
+            .map_or(&self.options.saved, |ui| &ui.cfg);
+        crate::game::access::set_current(shown.access, shown.palette);
+        crate::game::clarity::set_current(shown.clarity);
         let Some(run) = self.running.as_mut() else {
             return;
         };
@@ -2357,11 +2379,25 @@ fn draw_settings(
         Screen::Game(game) => game.artwork(),
         Screen::Empty => return,
     };
-    let mut c = Canvas::new(art, atlas, r.size(), scale as f32, (0.0, 0.0));
+    // At the player's own size for the window, as far as the screen has room.
+    let k = settings_zoom(
+        ui.cfg.access.menu_factor(),
+        r.size().0 as f32 / scale as f32,
+    );
+    ui.set_zoom(k);
+    let mut c = Canvas::new(art, atlas, r.size(), scale as f32 * k, (0.0, 0.0));
     // In the palette being chosen, so a player picking one for their eyes sees
     // it before saving it rather than after.
     c.tints = ui.cfg.palette.text_tints();
-    ui.draw(&c, r, cursor);
+    ui.draw(&c, r, cursor.map(|(x, y)| (x / k, y / k)));
+}
+
+/// The settings window's size, as a factor of the usual one: the player's
+/// `wanted`, but no larger than fits `width` (the screen, in UI pixels), and
+/// never smaller than the usual size.
+fn settings_zoom(wanted: f32, width: f32) -> f32 {
+    let fits = width / crate::game::settings_ui::WINDOW_WIDTH;
+    wanted.min(fits).max(1.0)
 }
 
 /// The lines the client logs at start about its security: the mechanisms it
@@ -2995,6 +3031,16 @@ mod tests {
     }
 
     use super::*;
+
+    /// The settings window grows to the player's size where the screen has
+    /// room, and stops where it would not fit.
+    #[test]
+    fn the_settings_window_fits_its_screen() {
+        let w = crate::game::settings_ui::WINDOW_WIDTH;
+        assert_eq!(settings_zoom(2.0, w * 3.0), 2.0);
+        assert_eq!(settings_zoom(3.0, w * 1.5), 1.5);
+        assert_eq!(settings_zoom(2.0, w * 0.5), 1.0, "never below its own size");
+    }
 
     /// A test run's `--directory 127.0.0.1:4991` reached the lead's own
     /// settings file, twice, and the next ordinary start showed a local

@@ -44,16 +44,18 @@ pub struct Clarity {
 
 impl Default for Clarity {
     fn default() -> Self {
-        Self {
-            background: 100,
-            flash: 100,
-            shake: 100,
-            light: 100,
-            bloom: 100,
-            reduce_motion: false,
-        }
+        DEFAULT
     }
 }
+
+const DEFAULT: Clarity = Clarity {
+    background: 100,
+    flash: 100,
+    shake: 100,
+    light: 100,
+    bloom: 100,
+    reduce_motion: false,
+};
 
 /// Least, most and one step of every cap.
 pub const RANGE: (u32, u32, u32) = (0, 100, 10);
@@ -157,7 +159,7 @@ impl Clarity {
     }
 
     /// The `[clarity]` section of the settings file, with its comments.
-    pub fn to_text(&self) -> String {
+    pub fn to_text(self) -> String {
         format!(
             "[clarity]\n\
              ; Yours: a zone never overrides these. Percent of what the zone or the\n\
@@ -178,14 +180,7 @@ fn pct(n: u32) -> f32 {
 }
 
 thread_local! {
-    static CURRENT: Cell<Clarity> = Cell::new(Clarity {
-        background: 100,
-        flash: 100,
-        shake: 100,
-        light: 100,
-        bloom: 100,
-        reduce_motion: false,
-    });
+    static CURRENT: Cell<Clarity> = const { Cell::new(DEFAULT) };
 }
 
 /// The caps in force on this thread.
