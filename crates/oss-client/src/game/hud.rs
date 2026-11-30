@@ -285,9 +285,13 @@ pub fn draw_reveals(s: &mut Sandbox, c: &Canvas, r: &mut Renderer) {
         .unwrap_or(FRAME_HALF);
     for &(part, at) in &s.reveals {
         let t = clock - at;
-        let pulse = 0.6 + 0.4 * (t * std::f32::consts::TAU * 1.5).cos();
+        let clarity = crate::game::clarity::current();
+        let wave = 0.5 + 0.5 * (t * std::f32::consts::TAU * 1.5).cos();
+        let pulse = 0.6 + 0.4 * clarity.pulse(wave);
         let fade = (1.0 - t / REVEAL_GLOW_SECS).clamp(0.0, 1.0).sqrt();
-        let a = pulse * fade;
+        // A glow is a flash: the player's flash cap holds it down, though never
+        // out of sight, since it is showing them where to look.
+        let a = pulse * fade * (0.3 + 0.7 * clarity.flash_factor());
         for (x, y, w, h) in reveal_rects(part, &s.screen_refs, radar_dim(c), bar_half) {
             // A bright line round the part, and a softer one outside it.
             outline(
@@ -417,7 +421,8 @@ pub fn draw_waypoint(s: &Sandbox, c: &Canvas, ui: &Canvas, r: &mut Renderer) {
     let to = (f32::from(tx) * 16.0 + 8.0, f32::from(ty) * 16.0 + 8.0);
     // World-canvas pixels to interface pixels.
     let k = c.scale / ui.scale;
-    let pulse = 0.5 + 0.5 * (s.clock * std::f32::consts::TAU * 1.2).sin();
+    let pulse = crate::game::clarity::current()
+        .pulse(0.5 + 0.5 * (s.clock * std::f32::consts::TAU * 1.2).sin());
     match ring_arrow((c.view_w, c.view_h), c.cam, to, WAYPOINT_RING) {
         Some(a) => arrowhead(ui, r, ui.view_w / 2.0 + a.x, ui.view_h / 2.0 + a.y, a.angle),
         None => {
@@ -767,7 +772,12 @@ fn draw_energy(s: &Sandbox, c: &Canvas, r: &mut Renderer) {
         };
         let bar = anim_frame(g, 1, 1, row * 14, 14, 1.4, s.clock);
         let w = (frac * top_w).round();
-        c.ui(r, bar, center_x - w, center_y, Some((w * 2.0, 6.0)), white);
+        // A colour-blind palette draws the bar in its own three colours, over
+        // whatever the art (Continuum's, or a zone's replacement) has.
+        match crate::game::access::energy_rgba(s.palette, row) {
+            Some(rgba) => c.rect(r, center_x - w, center_y, w * 2.0, 6.0, rgba),
+            None => c.ui(r, bar, center_x - w, center_y, Some((w * 2.0, 6.0)), white),
+        }
     }
     if a.hlthbar.w > 0 && fit.frame {
         c.ui(
@@ -1060,7 +1070,8 @@ fn draw_radar(s: &mut Sandbox, c: &Canvas, r: &mut Renderer) {
     }
     // Ships: you blink yellow, team yellow, enemies blue (stealth hides enemies
     // unless your X-radar is on).
-    let blink = (s.clock * 2.5).fract() < 0.5;
+    // With motion reduced your own dot holds still rather than blinking.
+    let blink = crate::game::clarity::current().blink((s.clock * 2.5).fract() < 0.5);
     let xradar = s.xradar();
     for ship in &s.world.ships {
         if !ship.is_alive() {
