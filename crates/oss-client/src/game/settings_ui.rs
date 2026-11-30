@@ -64,17 +64,20 @@ pub enum Section {
     Hud,
     Audio,
     Accessibility,
+    /// The player's caps on brightness, flashes, shake, lighting and motion.
+    Clarity,
     Keys,
     Gamepad,
     Macros,
 }
 
 impl Section {
-    pub const ALL: [Section; 7] = [
+    pub const ALL: [Section; 8] = [
         Section::Video,
         Section::Hud,
         Section::Audio,
         Section::Accessibility,
+        Section::Clarity,
         Section::Keys,
         Section::Gamepad,
         Section::Macros,
@@ -86,6 +89,7 @@ impl Section {
             Section::Hud => "HUD",
             Section::Audio => "Audio",
             Section::Accessibility => "Accessibility",
+            Section::Clarity => "Clarity",
             Section::Keys => "Keys",
             Section::Gamepad => "Gamepad",
             Section::Macros => "Macros",
@@ -102,9 +106,11 @@ impl Section {
     /// The two column headings over the section's lines.
     fn columns(self) -> (&'static str, &'static str) {
         match self {
-            Section::Video | Section::Hud | Section::Audio | Section::Accessibility => {
-                ("Setting", "Value")
-            }
+            Section::Video
+            | Section::Hud
+            | Section::Audio
+            | Section::Accessibility
+            | Section::Clarity => ("Setting", "Value"),
             Section::Keys => ("Action", "Keys"),
             Section::Gamepad => ("Action", "Buttons"),
             Section::Macros => ("Key", "Sends"),
@@ -120,6 +126,10 @@ impl Section {
                  yourself. A macro on a key that types a character only fires \
                  while the chat line is empty."
             }
+            Section::Clarity => {
+                "Yours: a zone never overrides these. Each is the most of what the \
+                 zone asks for that you will take."
+            }
             _ => "",
         }
     }
@@ -131,7 +141,12 @@ impl Section {
             Section::Video => "Zoom, fullscreen and vsync.",
             Section::Hud => "How large the HUD and radar are, chat, and names on ships.",
             Section::Audio => "Sound on or off, and how loud.",
-            Section::Accessibility => "Colours for colour-blind players, and what Enter does.",
+            Section::Accessibility => {
+                "Colours for colour-blind players, text sizes, chat read aloud, and what Enter does."
+            }
+            Section::Clarity => {
+                "Calmer screens: the most brightness, flash, shake and lighting you will take."
+            }
             Section::Keys => "The keys for every action.",
             Section::Gamepad => "The gamepad buttons for every action.",
             Section::Macros => "Keys that send a line of chat.",
@@ -163,6 +178,18 @@ enum Row {
     NameWidth,
     FrameRate,
     VoiceVolume,
+    /// `[accessibility] chat_size`.
+    ChatSize,
+    /// `[accessibility] menu_size`: this window.
+    MenuSize,
+    /// `[accessibility] text_backing`.
+    TextBacking,
+    /// `[accessibility] speech`.
+    Speech,
+    /// One of the `[clarity]` caps, by its key.
+    Cap(&'static str),
+    /// `[clarity] reduce_motion`.
+    ReduceMotion,
     Key(Action),
     RestoreKeys,
     Pad(Action),
@@ -220,9 +247,22 @@ impl Row {
             | Row::RadarSize
             | Row::RadarZoom
             | Row::ChatLines
-            | Row::NameWidth => Kind::Number,
-            Row::Fullscreen | Row::Vsync | Row::Mute | Row::EnterToChat => Kind::Toggle,
-            Row::Palette | Row::Skin | Row::ShipNames | Row::FrameRate | Row::Voice => Kind::Choice,
+            | Row::NameWidth
+            | Row::ChatSize
+            | Row::MenuSize
+            | Row::Cap(_) => Kind::Number,
+            Row::Fullscreen
+            | Row::Vsync
+            | Row::Mute
+            | Row::EnterToChat
+            | Row::TextBacking
+            | Row::ReduceMotion => Kind::Toggle,
+            Row::Palette
+            | Row::Skin
+            | Row::ShipNames
+            | Row::FrameRate
+            | Row::Voice
+            | Row::Speech => Kind::Choice,
             Row::Key(_) | Row::Pad(_) | Row::Macro(_) => Kind::Parts,
             Row::RestoreKeys | Row::RestorePad | Row::AddMacro => Kind::Button,
         }
@@ -291,6 +331,9 @@ pub struct SettingsUi {
     /// The screen in screen pixels, as last drawn, for how much of the map a
     /// zoom shows.
     screen: (f32, f32),
+    /// How much larger than usual the window is drawn (`[accessibility]
+    /// menu_size`, as far as the screen has room).
+    zoom: f32,
 }
 
 /// How a binding reads in the window and its messages: the key as a player
@@ -312,6 +355,30 @@ fn action_title(a: Action) -> String {
     match chars.next() {
         Some(first) => first.to_ascii_uppercase().to_string() + chars.as_str(),
         None => words,
+    }
+}
+
+/// A clarity cap's name in the window.
+fn cap_label(key: &str) -> &'static str {
+    match key {
+        "background" => "Background",
+        "flash" => "Flashes",
+        "shake" => "Screen shake",
+        "light" => "Zone lighting",
+        "bloom" => "Bloom",
+        _ => "?",
+    }
+}
+
+/// What a clarity cap does, for the foot.
+fn cap_hint(key: &str) -> &'static str {
+    match key {
+        "background" => "The most brightness the starfield and the zone's backdrop may have.",
+        "flash" => "How bright explosions and glows may be. They always show faintly.",
+        "shake" => "How much a bomb hit shakes the screen. Reduce motion stops it.",
+        "light" => "How strong the zone's lighting may be: its darkness and its lights.",
+        "bloom" => "How much glow the zone's bloom may put round bright things.",
+        _ => "",
     }
 }
 
@@ -345,6 +412,7 @@ impl SettingsUi {
             skins: Vec::new(),
             display: 1,
             screen: (0.0, 0.0),
+            zoom: 1.0,
         }
     }
 
@@ -406,13 +474,105 @@ impl SettingsUi {
             Capture::Macro => self.cfg.macros.push((b, String::new())),
             Capture::Pad(_) => {}
         }
-        self.status = Some(format!("Bound {}", binding_label(&b)));
+        let with = match what {
+            Capture::Replace(a) | Capture::Add(a) => {
+                crate::game::access::conflicts(&self.cfg.bindings, &self.cfg.macros, a)
+            }
+            Capture::Macro => Action::ALL
+                .into_iter()
+                .filter(|&a| {
+                    self.cfg
+                        .bindings
+                        .get(a)
+                        .iter()
+                        .any(|k| crate::game::access::clash(k, &b))
+                })
+                .map(|a| a.name().replace('_', " "))
+                .collect(),
+            Capture::Pad(_) => Vec::new(),
+        };
+        self.status = Some(if with.is_empty() {
+            format!("Bound {}", binding_label(&b))
+        } else {
+            format!(
+                "Bound {}. It also sets off {}: change one of them, or both fire.",
+                binding_label(&b),
+                with.join(", ")
+            )
+        });
+    }
+
+    /// Whether one of `a`'s keys sets off another action or a macro too.
+    fn clashes(&self, a: Action) -> bool {
+        !crate::game::access::conflicts(&self.cfg.bindings, &self.cfg.macros, a).is_empty()
+    }
+
+    /// The other actions on one of `a`'s gamepad buttons. Forward and
+    /// backward on the triggers as well as the D-pad are two buttons each, so
+    /// the default layout shares none.
+    fn pad_shared(&self, a: Action) -> Vec<String> {
+        let mine = self.cfg.pad.get(a);
+        Action::ALL
+            .into_iter()
+            .filter(|&o| o != a && self.cfg.pad.get(o).iter().any(|b| mine.contains(b)))
+            .map(|o| o.name().replace('_', " "))
+            .collect()
+    }
+
+    /// A `[clarity]` cap by its key.
+    fn cap(&self, key: &str) -> u32 {
+        let c = &self.cfg.clarity;
+        match key {
+            "background" => c.background,
+            "flash" => c.flash,
+            "shake" => c.shake,
+            "light" => c.light,
+            "bloom" => c.bloom,
+            _ => 100,
+        }
+    }
+
+    fn cap_mut(&mut self, key: &str) -> Option<&mut u32> {
+        let c = &mut self.cfg.clarity;
+        Some(match key {
+            "background" => &mut c.background,
+            "flash" => &mut c.flash,
+            "shake" => &mut c.shake,
+            "light" => &mut c.light,
+            "bloom" => &mut c.bloom,
+            _ => return None,
+        })
+    }
+
+    /// How much larger than usual the window was last drawn, which a click's
+    /// place is divided by.
+    pub fn zoom(&self) -> f32 {
+        self.zoom
+    }
+
+    /// The window's size for this frame (see the app's `settings_zoom`).
+    pub fn set_zoom(&mut self, k: f32) {
+        self.zoom = if k.is_finite() { k.max(1.0) } else { 1.0 };
     }
 
     /// The settings as they are now have been written: closing loses nothing.
     pub fn mark_saved(&mut self) {
         self.saved = self.cfg.clone();
         self.warned = false;
+    }
+
+    /// What the section on show says before its lines: its own note, and in
+    /// Keys how many actions share a key.
+    fn note(&self) -> String {
+        if self.section == Section::Keys {
+            let n = crate::game::access::all_conflicts(&self.cfg.bindings, &self.cfg.macros).len();
+            if n > 0 {
+                return format!(
+                    "{n} actions share a key with another (marked !): one press sets off both."
+                );
+            }
+        }
+        self.section.note().to_string()
     }
 
     /// The lines of the section on show, in order.
@@ -435,7 +595,25 @@ impl SettingsUi {
                 Row::FrameRate,
             ],
             Section::Audio => vec![Row::Mute, Row::Volume, Row::VoiceVolume],
-            Section::Accessibility => vec![Row::Palette, Row::EnterToChat, Row::Voice],
+            Section::Accessibility => vec![
+                Row::Palette,
+                Row::TextBacking,
+                Row::ChatSize,
+                Row::MenuSize,
+                Row::Speech,
+                Row::EnterToChat,
+                Row::Voice,
+            ],
+            Section::Clarity => crate::game::clarity::KEYS
+                .into_iter()
+                .map(|k| {
+                    if k == "reduce_motion" {
+                        Row::ReduceMotion
+                    } else {
+                        Row::Cap(k)
+                    }
+                })
+                .collect(),
             Section::Keys => Action::ALL
                 .into_iter()
                 .map(Row::Key)
@@ -659,6 +837,30 @@ impl SettingsUi {
                 self.cfg.scale = (z != auto).then_some(z);
             }
             Row::Volume => self.cfg.volume = volume_step(self.cfg.volume, dir, wrap),
+            Row::ChatSize => {
+                let a = &mut self.cfg.access;
+                a.chat_size = percent(a.chat_size, crate::game::access::CHAT_SIZE, dir, wrap);
+            }
+            Row::MenuSize => {
+                let a = &mut self.cfg.access;
+                a.menu_size = percent(a.menu_size, crate::game::access::MENU_SIZE, dir, wrap);
+            }
+            Row::Speech => {
+                use crate::game::access::Speech;
+                let before = self.cfg.access.speech;
+                self.cfg.access.speech = cycle(&Speech::ALL, before, dir, wrap);
+                // A sample, so the player hears what chat will sound like
+                // rather than waiting for someone to speak.
+                #[cfg(not(test))]
+                if self.cfg.access.speech != before && self.cfg.access.speech != Speech::Off {
+                    crate::game::access::say("Chat will be read aloud like this.");
+                }
+            }
+            Row::Cap(key) => {
+                if let Some(v) = self.cap_mut(key) {
+                    *v = percent(*v, crate::game::clarity::RANGE, dir, wrap);
+                }
+            }
             Row::VoiceVolume => {
                 self.cfg.view.voice_volume = volume_step(self.cfg.view.voice_volume, dir, wrap);
             }
@@ -733,6 +935,10 @@ impl SettingsUi {
             Row::Vsync => self.cfg.vsync = !self.cfg.vsync,
             Row::Mute => self.cfg.mute = !self.cfg.mute,
             Row::EnterToChat => self.cfg.enter_to_chat = !self.cfg.enter_to_chat,
+            Row::TextBacking => self.cfg.access.text_backing = !self.cfg.access.text_backing,
+            Row::ReduceMotion => {
+                self.cfg.clarity.reduce_motion = !self.cfg.clarity.reduce_motion;
+            }
             _ => {}
         }
     }
@@ -846,6 +1052,12 @@ impl SettingsUi {
             Row::NameWidth => "Name column".into(),
             Row::FrameRate => "Frame rate".into(),
             Row::VoiceVolume => "Voice volume".into(),
+            Row::ChatSize => "Chat text size".into(),
+            Row::MenuSize => "Window size".into(),
+            Row::TextBacking => "Chat backing".into(),
+            Row::Speech => "Speak chat".into(),
+            Row::Cap(k) => cap_label(k).into(),
+            Row::ReduceMotion => "Reduce motion".into(),
             Row::Key(a) | Row::Pad(a) => action_title(a),
             Row::Macro(i) => self
                 .cfg
@@ -879,6 +1091,25 @@ impl SettingsUi {
             Row::RadarSize => format!("{}%", self.cfg.view.radar_size),
             Row::RadarZoom => format!("{}%", self.cfg.view.radar_zoom),
             Row::VoiceVolume => self.cfg.view.voice_volume.to_string(),
+            Row::ChatSize => format!("{}% of the HUD", self.cfg.access.chat_size),
+            Row::MenuSize => format!("{}%", self.cfg.access.menu_size),
+            Row::TextBacking => on(self.cfg.access.text_backing),
+            Row::ReduceMotion => on(self.cfg.clarity.reduce_motion),
+            Row::Speech => {
+                use crate::game::access::Speech;
+                match self.cfg.access.speech {
+                    Speech::Off => "Off",
+                    Speech::Private => "Private only",
+                    Speech::Team => "Team & private",
+                    Speech::All => "All chat",
+                }
+                .into()
+            }
+            Row::Cap(k) => match self.cap(k) {
+                100 => "100% (no cap)".into(),
+                0 => "None".into(),
+                n => format!("{n}% at most"),
+            },
             Row::ShipNames => match self.cfg.view.ship_names {
                 ShipNames::NameAndBounty => "Name & bounty",
                 ShipNames::Name => "Name only",
@@ -898,7 +1129,8 @@ impl SettingsUi {
             .into(),
             Row::Key(a) => {
                 // Each name once: the left and right Shift are two bindings
-                // that a player would only ever call "Shift".
+                // that a player would only ever call "Shift". A key that sets
+                // off something else as well is marked.
                 let mut keys: Vec<String> = Vec::new();
                 for b in self.cfg.bindings.get(a) {
                     let name = binding_label(b);
@@ -906,18 +1138,28 @@ impl SettingsUi {
                         keys.push(name);
                     }
                 }
-                if keys.is_empty() {
+                let shown = if keys.is_empty() {
                     "(none)".into()
                 } else {
                     keys.join(", ")
+                };
+                if self.clashes(a) {
+                    format!("! {shown}")
+                } else {
+                    shown
                 }
             }
             Row::Pad(a) => {
                 let buttons: Vec<&str> = self.cfg.pad.get(a).iter().map(|b| b.name()).collect();
-                if buttons.is_empty() {
+                let shown = if buttons.is_empty() {
                     "(none)".into()
                 } else {
                     buttons.join(", ")
+                };
+                if self.pad_shared(a).is_empty() {
+                    shown
+                } else {
+                    format!("! {shown}")
                 }
             }
             Row::Macro(i) => self
@@ -976,7 +1218,46 @@ impl SettingsUi {
                 PaletteKind::HighContrast => "Strong colours on the text and the radar.",
             }
             .into(),
-            Row::Key(_) | Row::Pad(_) => format!("{}: {}", self.label(row), self.value(row)),
+            Row::ChatSize => {
+                "How large chat is drawn, over the HUD size. Fewer lines fit as it grows.".into()
+            }
+            Row::MenuSize => "How large this window is drawn, as far as the screen has room.".into(),
+            Row::TextBacking => "A dark plate behind each line of chat, so it reads over any map.".into(),
+            Row::Speech => {
+                if cfg!(target_arch = "wasm32") {
+                    "Chat read aloud by the browser's own voice, in turn.".into()
+                } else {
+                    "Chat read aloud by the system's voice (say, spd-say or Windows speech).".into()
+                }
+            }
+            Row::Cap(k) => cap_hint(k).into(),
+            Row::ReduceMotion => {
+                "No screen shake, nothing pulsing or blinking, and a still warp tunnel.".into()
+            }
+            Row::Key(a) => {
+                let with = crate::game::access::conflicts(&self.cfg.bindings, &self.cfg.macros, a);
+                if with.is_empty() {
+                    format!("{}: {}", self.label(row), self.value(row))
+                } else {
+                    format!(
+                        "{} shares a key with {}: one press sets off both.",
+                        self.label(row),
+                        with.join(", ")
+                    )
+                }
+            }
+            Row::Pad(a) => {
+                let with = self.pad_shared(a);
+                if with.is_empty() {
+                    format!("{}: {}", self.label(row), self.value(row))
+                } else {
+                    format!(
+                        "{} shares a button with {}: one press sets off both.",
+                        self.label(row),
+                        with.join(", ")
+                    )
+                }
+            }
             Row::RestoreKeys => "Puts every key back as Continuum has it.".into(),
             Row::RestorePad => "Puts every button back to the default layout.".into(),
             Row::Macro(_) => "Type the line it sends; Backspace takes from it.".into(),
@@ -1066,7 +1347,7 @@ impl SettingsUi {
         c.text(r, px, y0, color::DARK_RED, left_head);
         c.text(r, vx, y0, color::DARK_RED, right_head);
         let mut y = y0 + HEAD_H;
-        for line in wrap(self.section.note(), cols, true) {
+        for line in wrap(&self.note(), cols, true) {
             if line.is_empty() {
                 continue;
             }
@@ -1111,7 +1392,16 @@ impl SettingsUi {
             if focused || hovered(rect) {
                 c.color_rect(r, ui_color::HIGHLIGHT, rect.x, rect.y, rect.w, rect.h);
             }
-            let label_colour = if focused { color::YELLOW } else { color::GREEN };
+            let clash = match row {
+                Row::Key(a) => self.clashes(a),
+                Row::Pad(a) => !self.pad_shared(a).is_empty(),
+                _ => false,
+            };
+            let label_colour = match (focused, clash) {
+                (true, _) => color::YELLOW,
+                (false, true) => color::RED,
+                (false, false) => color::GREEN,
+            };
             match row.kind() {
                 Kind::Button => {
                     let text = if focused {
@@ -1322,6 +1612,9 @@ fn two_lines(text: &str, width: usize) -> Vec<String> {
 
 /// How wide the window is, in characters: the start-up screen's width.
 const COLS: f32 = 72.0;
+/// How wide the window is at its usual size, border and margin included, in UI
+/// pixels: what the window's size is checked against the screen with.
+pub const WINDOW_WIDTH: f32 = COLS * 8.0 + 16.0;
 /// The section list's share of it.
 const LEFT_COLS: f32 = 15.0;
 /// Where a line's value starts, in characters from the left of its pane.
@@ -1418,6 +1711,7 @@ mod tests {
             Section::Hud,
             Section::Audio,
             Section::Accessibility,
+            Section::Clarity,
             Section::Keys,
             Section::Gamepad,
             Section::Macros,
@@ -1595,7 +1889,7 @@ mod tests {
     #[test]
     fn a_key_is_rebound_from_the_keyboard() {
         let mut ui = SettingsUi::new(Config::default());
-        press(&mut ui, &[KeyCode::Tab; 4]);
+        press(&mut ui, &[KeyCode::Tab; 5]);
         let gun = Action::ALL.iter().position(|a| *a == Action::Gun).unwrap();
         for _ in 0..gun {
             press(&mut ui, &[KeyCode::ArrowDown]);
@@ -1623,11 +1917,147 @@ mod tests {
         assert_eq!(ui.cfg.bindings, Config::default().bindings);
     }
 
+    /// The Clarity section steps each cap in tens from 100 down to none, and
+    /// flips reduce motion; nothing a zone sends is involved.
+    #[test]
+    fn the_clarity_section_caps_and_reduces_motion() {
+        let mut ui = SettingsUi::new_at(Config::default(), Some(Section::Clarity));
+        assert_eq!(ui.current(), Some(Row::Cap("background")));
+        assert_eq!(ui.value(Row::Cap("background")), "100% (no cap)");
+        press(&mut ui, &[KeyCode::ArrowLeft; 3]);
+        assert_eq!(ui.cfg.clarity.background, 70);
+        assert_eq!(ui.value(Row::Cap("background")), "70% at most");
+        press(&mut ui, &[KeyCode::ArrowLeft; 20]);
+        assert_eq!(ui.cfg.clarity.background, 0);
+        assert_eq!(ui.value(Row::Cap("background")), "None");
+        // Every cap has a line, lighting and bloom with the rest.
+        let rows = ui.rows();
+        for key in ["flash", "shake", "light", "bloom"] {
+            assert!(rows.contains(&Row::Cap(key)), "{key}");
+            assert!(!cap_hint(key).is_empty() && cap_label(key) != "?");
+        }
+        press(&mut ui, &[KeyCode::End]);
+        assert_eq!(ui.current(), Some(Row::ReduceMotion));
+        press(&mut ui, &[KeyCode::Enter]);
+        assert!(ui.cfg.clarity.reduce_motion);
+        press(
+            &mut ui,
+            &[KeyCode::Home, KeyCode::ArrowDown, KeyCode::ArrowLeft],
+        );
+        assert_eq!(ui.cfg.clarity.flash, 90);
+    }
+
+    /// The Accessibility section's sizes, backing and speech, from the keys.
+    #[test]
+    fn the_accessibility_section_sets_sizes_backing_and_speech() {
+        use crate::game::access::Speech;
+        let mut ui = SettingsUi::new_at(Config::default(), Some(Section::Accessibility));
+        let go = |ui: &mut SettingsUi, row: Row| {
+            press(ui, &[KeyCode::Home]);
+            while ui.current() != Some(row) {
+                press(ui, &[KeyCode::ArrowDown]);
+            }
+        };
+        go(&mut ui, Row::TextBacking);
+        press(&mut ui, &[KeyCode::Enter]);
+        assert!(ui.cfg.access.text_backing);
+        go(&mut ui, Row::ChatSize);
+        press(&mut ui, &[KeyCode::ArrowRight; 2]);
+        assert_eq!(ui.cfg.access.chat_size, 150);
+        press(&mut ui, &[KeyCode::ArrowRight; 20]);
+        assert_eq!(ui.cfg.access.chat_size, 300, "stops at the top");
+        go(&mut ui, Row::MenuSize);
+        press(&mut ui, &[KeyCode::ArrowRight]);
+        assert_eq!(ui.cfg.access.menu_size, 125);
+        go(&mut ui, Row::Speech);
+        let mut seen = vec![ui.cfg.access.speech];
+        for _ in 1..Speech::ALL.len() {
+            press(&mut ui, &[KeyCode::Enter]);
+            seen.push(ui.cfg.access.speech);
+        }
+        assert_eq!(seen, Speech::ALL);
+    }
+
+    /// A key that another action already has is bound, and the window says
+    /// so, marks the line, and counts it in the Keys note.
+    #[test]
+    fn a_shared_key_is_warned_about() {
+        let mut ui = SettingsUi::new_at(Config::default(), Some(Section::Keys));
+        assert!(!ui.note().contains("share"), "{}", ui.note());
+        ui.capture = Some(Capture::Replace(Action::Thor));
+        ui.capture(KeyCode::F3, false, false);
+        let status = ui.status.clone().unwrap();
+        assert!(status.contains("also sets off rocket"), "{status}");
+        assert!(ui.value(Row::Key(Action::Thor)).starts_with("! "));
+        assert!(ui.value(Row::Key(Action::Rocket)).starts_with("! "));
+        assert!(ui.hint(Row::Key(Action::Rocket)).contains("thor"));
+        assert!(ui.note().starts_with("2 actions share"), "{}", ui.note());
+        // Restoring Continuum's keys clears it.
+        press(&mut ui, &[KeyCode::End, KeyCode::Enter]);
+        assert!(!ui.value(Row::Key(Action::Thor)).starts_with('!'));
+        // A macro on a key an action has is warned about too.
+        ui.capture = Some(Capture::Macro);
+        ui.capture(KeyCode::F6, false, false);
+        assert!(ui.status.clone().unwrap().contains("thor"));
+    }
+
+    /// Two actions on one gamepad button are marked as well.
+    #[test]
+    fn a_shared_pad_button_is_marked() {
+        let mut ui = SettingsUi::new_at(Config::default(), Some(Section::Gamepad));
+        assert!(Action::ALL.iter().all(|&a| ui.pad_shared(a).is_empty()));
+        ui.capture = Some(Capture::Pad(Action::Bomb));
+        assert!(ui.capture_pad(PadButton::South));
+        assert_eq!(ui.pad_shared(Action::Gun), vec!["bomb".to_string()]);
+        assert!(ui.value(Row::Pad(Action::Gun)).starts_with("! "));
+    }
+
+    /// The whole window can be worked from a gamepad: the D-pad moves, A
+    /// changes, the shoulders change section, Start saves and B closes.
+    #[test]
+    fn a_gamepad_works_the_window() {
+        let mut ui = SettingsUi::new(Config::default());
+        let pad = |ui: &mut SettingsUi, b: PadButton| {
+            let (stroke, shift, ctrl) = crate::game::access::pad_stroke(b).unwrap();
+            ui.input(&[stroke], shift, ctrl)
+        };
+        for _ in 0..3 {
+            pad(&mut ui, PadButton::R1);
+        }
+        assert_eq!(ui.section, Section::Accessibility);
+        pad(&mut ui, PadButton::R1);
+        pad(&mut ui, PadButton::L1);
+        assert_eq!(ui.section, Section::Accessibility, "L1 goes back");
+        pad(&mut ui, PadButton::DPadDown);
+        assert_eq!(ui.current(), Some(Row::TextBacking));
+        pad(&mut ui, PadButton::South);
+        assert!(ui.cfg.access.text_backing);
+        pad(&mut ui, PadButton::DPadDown);
+        pad(&mut ui, PadButton::DPadRight);
+        assert_eq!(ui.cfg.access.chat_size, 125);
+        assert_eq!(pad(&mut ui, PadButton::Start), UiAction::Save);
+        ui.mark_saved();
+        assert_eq!(pad(&mut ui, PadButton::East), UiAction::Close);
+    }
+
+    /// The window's size only ever grows it, and never past the screen.
+    #[test]
+    fn the_window_zoom_stays_sane() {
+        let mut ui = SettingsUi::new(Config::default());
+        assert_eq!(ui.zoom(), 1.0);
+        ui.set_zoom(2.0);
+        assert_eq!(ui.zoom(), 2.0);
+        ui.set_zoom(0.5);
+        assert_eq!(ui.zoom(), 1.0);
+        ui.set_zoom(f32::NAN);
+        assert_eq!(ui.zoom(), 1.0);
+    }
+
     /// Esc during a gamepad capture stops the capture, not the window.
     #[test]
     fn escape_cancels_a_gamepad_capture_first() {
         let mut ui = SettingsUi::new(Config::default());
-        press(&mut ui, &[KeyCode::Tab; 5]);
+        press(&mut ui, &[KeyCode::Tab; 6]);
         assert_eq!(ui.section, Section::Gamepad);
         press(&mut ui, &[KeyCode::Enter]);
         assert!(ui.capture.is_some());
@@ -1699,7 +2129,7 @@ mod tests {
     #[test]
     fn a_long_list_scrolls_with_the_picked_line() {
         let mut ui = SettingsUi::new(Config::default());
-        press(&mut ui, &[KeyCode::Tab; 4]);
+        press(&mut ui, &[KeyCode::Tab; 5]);
         ui.visible = 10;
         let len = ui.rows().len();
         assert!(len > 30);
@@ -1764,7 +2194,7 @@ mod tests {
     #[test]
     fn a_click_presses_a_button_or_stops_a_capture() {
         let mut ui = SettingsUi::new(Config::default());
-        press(&mut ui, &[KeyCode::Tab; 4]);
+        press(&mut ui, &[KeyCode::Tab; 5]);
         ui.spots = vec![
             (Rect::new(0.0, 0.0, 200.0, 13.0), Spot::Row(0)),
             (Rect::new(100.0, 0.0, 40.0, 13.0), Spot::Part(0, 0)),

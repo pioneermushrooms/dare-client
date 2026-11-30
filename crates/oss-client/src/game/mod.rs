@@ -1,5 +1,6 @@
 //! Game-side code: art loading, input mapping, drawing and the offline sandbox.
 
+pub mod access;
 pub mod account;
 pub mod arenas;
 pub mod art;
@@ -7,6 +8,7 @@ pub mod balls;
 pub mod bots_ui;
 pub mod bots_view;
 pub mod chat;
+pub mod clarity;
 pub mod connect_screen;
 pub mod custom_ships;
 pub mod dare_hud;
