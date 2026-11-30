@@ -629,6 +629,7 @@ async function play() {
   button.disabled = true;
   say("");
   try {
+    await meKnown;
     // a newcomer first sees the page's welcome card, and may train offline instead
     let gate = "play";
     try { gate = (await globalThis.foundationTrainingGate?.()) ?? "play"; } catch (error) { console.warn(`tutorial: ${error?.message ?? error}`); }
@@ -833,7 +834,10 @@ try {
 } catch {}
 void fetchArenas();
 setInterval(() => { if (!entry.hidden) void fetchArenas(); }, 30000);
-void whoAmI().then(fetchDrafts);
+// Enter waits for this: pressed early (index.html's enter=1 presses it as soon as it can), a signed-in
+// pilot would otherwise be asked to sign in.
+const meKnown = whoAmI();
+void meKnown.then(fetchDrafts);
 
 const missing = await missingFeature();
 if (missing) {
