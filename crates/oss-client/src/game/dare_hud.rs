@@ -263,6 +263,9 @@ impl DareHud {
 
 /// `s` in the HUD font at `scale`, tinted, centred on `cx`.
 fn text_scaled(c: &Canvas, r: &mut Renderer, cx: f32, y: f32, scale: f32, rgba: [f32; 4], s: &str) {
+    // The zone picked this colour; a colour-blind palette moves it onto the
+    // player's own colour of the same meaning.
+    let rgba = crate::game::access::palette_rgba(crate::game::access::palette(), rgba);
     let w = 8.0 * scale;
     let x0 = (cx - s.chars().count() as f32 * w / 2.0).floor();
     for (i, ch) in s.chars().enumerate() {
