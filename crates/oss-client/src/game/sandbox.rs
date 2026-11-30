@@ -206,6 +206,8 @@ pub struct Sandbox {
     bots_feed: crate::game::bots_view::BotsFeed,
     /// The bots window (Esc then B), shown while `bot_menu` is set.
     bots_ui: crate::game::bots_ui::BotsUi,
+    /// A table window the zone sent (leaderboards and the like); drawn in the menu box while open.
+    zone_tables: crate::game::zone_table::ZoneTables,
     /// When the open bots window last asked for `?bots data` (None: ask at once).
     bots_refreshed: Option<f32>,
     pub(super) fps_view: hud::FpsView,
@@ -552,6 +554,7 @@ impl Sandbox {
             bot_menu: false,
             bots_feed: Default::default(),
             bots_ui: Default::default(),
+            zone_tables: Default::default(),
             bots_refreshed: None,
             fps_view: Default::default(),
             arena_list: None,
@@ -981,7 +984,7 @@ impl Sandbox {
         // they must not also fly the ship or slide the spectator camera.
         input.set_captured(crate::game::bots_ui::keyboard_captured(
             self.arena_settings_open,
-            self.bot_menu,
+            self.bot_menu || self.zone_tables.is_open(),
         ));
         self.voice.tick(self.clock);
         // The help shows the player's own keys, so it reads the live table. Copied
@@ -1300,7 +1303,10 @@ impl Sandbox {
             return;
         }
         if edges.contains(&Action::Menu) {
-            if self.bot_menu {
+            if self.zone_tables.is_open() {
+                self.zone_tables.close();
+                self.menu = false;
+            } else if self.bot_menu {
                 if !self.bots_ui.back() {
                     self.bot_menu = false;
                 }
@@ -2083,7 +2089,10 @@ impl Sandbox {
                     }
                 }
                 SessionEvent::DareHud(bytes) => {
-                    if !self.dare_hud.apply(&bytes, self.clock) {
+                    if self.zone_tables.apply(&bytes) {
+                        // a table opens the menu box over the game, as the bots window does
+                        self.menu = self.zone_tables.is_open() || (self.menu && self.bot_menu);
+                    } else if !self.dare_hud.apply(&bytes, self.clock) {
                         log::debug!("dare hud: unreadable packet ({} bytes)", bytes.len());
                     }
                 }
