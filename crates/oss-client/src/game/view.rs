@@ -668,6 +668,8 @@ pub fn draw_world(s: &Sandbox, c: &Canvas, ui: &Canvas, r: &mut Renderer, alpha:
     }
 
     s.lvz.draw(layer::AFTER_SHIPS, c, ui, r, t, &s.screen_refs);
+    // The zone's timers and boards at map spots (Dare HUD 06, 07), over the ships.
+    s.dare_hud.draw_map(c, ui, r, t);
 }
 
 #[cfg(test)]
