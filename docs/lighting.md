@@ -66,14 +66,14 @@ The kinds are named after the sheets they come from, with the client's defaults:
 
 | Kind | Radius | Strength | Kind | Radius | Strength |
 |---|---|---|---|---|---|
-| `bullets` | 36 | 45 | `warp` | 110 | 80 |
-| `shrapnel` | 24 | 30 | `exhaust` | 28 | 22 |
-| `bombs` | 96 | 85 | `rocket` | 44 | 40 |
-| `mines` | 72 | 55 | `ships` | 44 | 12 |
-| `explode0` (bullet hit) | 56 | 70 | `warppnt` (portal) | 28 | 35 |
-| `explode1` (ship) | 160 | 100 | `repel` | 90 | 60 |
-| `explode2` (bomb) | 140 | 100 | `powerb` (ball) | 30 | 35 |
-| `empburst` | 140 | 80 | | | |
+| `bullets` | 26 | 45 | `warp` | 76 | 80 |
+| `shrapnel` | 16 | 30 | `exhaust` | 20 | 22 |
+| `bombs` | 68 | 85 | `rocket` | 30 | 40 |
+| `mines` | 50 | 55 | `ships` | 30 | 12 |
+| `explode0` (bullet hit) | 40 | 70 | `warppnt` (portal) | 20 | 35 |
+| `explode1` (ship) | 112 | 100 | `repel` | 62 | 60 |
+| `explode2` (bomb) | 98 | 100 | `powerb` (ball) | 20 | 35 |
+| `empburst` | 98 | 80 | | | |
 
 ### Emissive masks: `<sheet>.emissive`
 
