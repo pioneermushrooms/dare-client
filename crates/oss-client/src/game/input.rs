@@ -59,10 +59,22 @@ pub enum Action {
     Spectate,
     /// Open the custom graphics overlay (browser play): F8.
     Graphics,
+    /// Save the last few minutes as a replay: F9.
+    SaveReplay,
+    /// Spectating: follow the next or previous player, or let the camera pick.
+    SpecNext,
+    SpecPrev,
+    SpecAuto,
+    /// Replay playback: pause, speed, and seek back and forward.
+    ReplayPause,
+    ReplayFaster,
+    ReplaySlower,
+    ReplayBack,
+    ReplayForward,
 }
 
 impl Action {
-    pub const ALL: [Action; 34] = [
+    pub const ALL: [Action; 43] = [
         Action::Forward,
         Action::Backward,
         Action::Left,
@@ -97,6 +109,15 @@ impl Action {
         Action::Screenshot,
         Action::Spectate,
         Action::Graphics,
+        Action::SaveReplay,
+        Action::SpecNext,
+        Action::SpecPrev,
+        Action::SpecAuto,
+        Action::ReplayPause,
+        Action::ReplayFaster,
+        Action::ReplaySlower,
+        Action::ReplayBack,
+        Action::ReplayForward,
     ];
 
     /// Name used in the config file.
@@ -136,7 +157,33 @@ impl Action {
             Action::Screenshot => "screenshot",
             Action::Spectate => "spectate",
             Action::Graphics => "graphics",
+            Action::SaveReplay => "save_replay",
+            Action::SpecNext => "follow_next",
+            Action::SpecPrev => "follow_previous",
+            Action::SpecAuto => "auto_camera",
+            Action::ReplayPause => "replay_pause",
+            Action::ReplayFaster => "replay_faster",
+            Action::ReplaySlower => "replay_slower",
+            Action::ReplayBack => "replay_back",
+            Action::ReplayForward => "replay_forward",
         }
+    }
+
+    /// Actions on keys that type (`[`, `=`, `,`, Space...) and mean something only
+    /// while spectating or playing a replay. Anywhere else those keys type as
+    /// ever, so a chat line can still start with `=` (a team change) or `.`.
+    pub fn contextual(self) -> bool {
+        matches!(
+            self,
+            Action::SpecNext
+                | Action::SpecPrev
+                | Action::SpecAuto
+                | Action::ReplayPause
+                | Action::ReplayFaster
+                | Action::ReplaySlower
+                | Action::ReplayBack
+                | Action::ReplayForward
+        )
     }
 
     pub fn from_name(name: &str) -> Option<Action> {
@@ -218,6 +265,18 @@ impl Default for Bindings {
             // screenshot instead; PrintScreen still takes one.
             (Action::Spectate, K::F11, Any),
             (Action::Graphics, K::F8, Any),
+            (Action::SaveReplay, K::F9, Any),
+            (Action::SpecNext, K::BracketRight, None),
+            (Action::SpecPrev, K::BracketLeft, None),
+            (Action::SpecAuto, K::Backslash, None),
+            (Action::ReplayPause, K::Space, None),
+            (Action::ReplayFaster, K::Equal, None),
+            (Action::ReplayFaster, K::NumpadAdd, None),
+            (Action::ReplaySlower, K::Minus, None),
+            (Action::ReplaySlower, K::NumpadSubtract, None),
+            // Shift with either seeks 30 s instead of 5.
+            (Action::ReplayBack, K::Comma, Any),
+            (Action::ReplayForward, K::Period, Any),
         ];
         let mut b = Bindings {
             map: HashMap::new(),
@@ -941,13 +1000,29 @@ impl InputState {
 
     /// Whether `key` with these modifiers is bound to anything, and so is the
     /// game's rather than a character when the chat line is empty.
+    #[cfg(test)]
     pub fn key_is_bound(&self, key: KeyCode, shift: bool, ctrl: bool) -> bool {
-        Action::ALL.into_iter().any(|a| {
-            self.bindings
-                .get(a)
-                .iter()
-                .any(|b| b.key == key && mods_match(b.mods, shift, ctrl, key))
-        })
+        self.key_is_bound_where(key, shift, ctrl, |_| false)
+    }
+
+    /// [`InputState::key_is_bound`], counting a [contextual](Action::contextual)
+    /// action's keys only where `live` says it is in use.
+    pub fn key_is_bound_where(
+        &self,
+        key: KeyCode,
+        shift: bool,
+        ctrl: bool,
+        live: impl Fn(Action) -> bool,
+    ) -> bool {
+        Action::ALL
+            .into_iter()
+            .filter(|a| !a.contextual() || live(*a))
+            .any(|a| {
+                self.bindings
+                    .get(a)
+                    .iter()
+                    .any(|b| b.key == key && mods_match(b.mods, shift, ctrl, key))
+            })
     }
 
     /// Whether any binding of `action` is held right now.
@@ -1174,6 +1249,12 @@ mod tests {
         assert!(!i.key_is_bound(KeyCode::KeyQ, false, false));
         assert!(!i.key_is_bound(KeyCode::Equal, false, false));
         assert!(i.key_is_bound(KeyCode::Equal, false, true));
+        // `=` is the replay's speed key, and only there.
+        assert!(i.key_is_bound_where(KeyCode::Equal, false, false, |a| a == Action::ReplayFaster));
+        assert!(
+            !i.key_is_bound_where(KeyCode::BracketLeft, false, false, |a| a
+                == Action::ReplayFaster)
+        );
     }
 
     #[test]

@@ -42,6 +42,7 @@ mod arenas;
 mod commands;
 mod help;
 mod menu;
+mod replays;
 mod training;
 
 const TICK: Duration = Duration::from_millis(10);
@@ -270,6 +271,8 @@ pub struct Sandbox {
     ball_spawn: Option<super::tutorial_script::TileSpot>,
     /// The training's flag as last put on the map.
     shown_flag: Option<super::offline_tutorial::FlagState>,
+    /// The killcam, replay playback and the spectator's camera.
+    replays: super::replays::Replays,
     /// Every hint line this screen handled, for tests.
     #[cfg(test)]
     pub(super) hints_seen: Vec<String>,
@@ -576,6 +579,7 @@ impl Sandbox {
             waypoint: None,
             notice: hud::Notice::default(),
             training: None,
+            replays: Default::default(),
             local_settings: None,
             ball_spawn: None,
             shown_flag: None,
@@ -948,6 +952,7 @@ impl Sandbox {
         tutorial::note_keys(&input.bindings);
 
         let mut edges = input.take_edges();
+        self.killcam_keys(&mut edges);
         let mods = (input.shift(), input.ctrl());
         // With nothing on the chat line a key the game uses is the game's, so its
         // character is dropped; once the line has something on it the same key types
@@ -961,7 +966,8 @@ impl Sandbox {
             .into_iter()
             .map(|mut s| {
                 let game_key = s.key.is_some_and(|k| {
-                    input.key_is_bound(k, mods.0, mods.1) || self.is_macro_key(k, mods)
+                    input.key_is_bound_where(k, mods.0, mods.1, |a| self.action_live(a))
+                        || self.is_macro_key(k, mods)
                 });
                 if !typing && game_key {
                     s.text = None;
@@ -970,6 +976,8 @@ impl Sandbox {
             })
             .collect();
         self.ui_input(&mut edges, &strokes, mods);
+        self.watch_keys(&edges, mods.0);
+        self.watch_frame(dt.as_secs_f32());
         // While the menu is up the keys that type are the menu's, so they must
         // not fly the ship -- but the ones that type nothing still do: the
         // arrows, Shift, Ctrl, Tab and the rest. Continuum's own change log:
@@ -1005,8 +1013,9 @@ impl Sandbox {
                 input.action_held(Action::Backward) as i32 as f32
                     - input.action_held(Action::Forward) as i32 as f32,
             );
-            if dx != 0.0 || dy != 0.0 {
+            if (dx != 0.0 || dy != 0.0) && self.free_camera_allowed() {
                 // Moving the camera stops following.
+                self.replays.director.mode = super::replays::director::Mode::Free;
                 self.follow(None);
                 self.spec_cam.0 = (self.spec_cam.0 + dx * step).clamp(0.0, 16384.0);
                 self.spec_cam.1 = (self.spec_cam.1 + dy * step).clamp(0.0, 16384.0);
@@ -1062,6 +1071,22 @@ impl Sandbox {
             None => {}
         }
 
+        // A replay's own controls decide how much game time this frame is;
+        // live, it is the frame's.
+        let mut ticks = 0;
+        let ran = if self.is_replay() {
+            self.run_replay(dt, |s, d| ticks += s.run(d, input, &mut edges))
+        } else {
+            ticks = self.run(dt, input, &mut edges);
+            dt
+        };
+        self.clock += ran.as_secs_f32() - dt.as_secs_f32();
+        self.after_run(now, dt, ticks);
+    }
+
+    /// Runs the game for `dt` of game time: the network first, then the ticks.
+    /// Returns how many ticks ran.
+    fn run(&mut self, dt: Duration, input: &mut InputState, edges: &mut Vec<Action>) -> u32 {
         self.pump_network();
 
         if self.leaving && self.can_leave() {
@@ -1074,7 +1099,7 @@ impl Sandbox {
             let mut ship_input = if self.spectating {
                 ShipInput::default()
             } else {
-                let mut i = input.ship_input(&edges);
+                let mut i = input.ship_input(edges);
                 if !self.chat.input.is_empty() {
                     // Tab completes names while typing rather than firing. The rest
                     // of the ship keys carry on: in SubSpace you fly while you talk.
@@ -1122,6 +1147,7 @@ impl Sandbox {
             self.turret_and_crown();
             self.step_balls();
             self.handle_events(&events);
+            self.watch_tick(&events);
             self.training_tick(&events);
             self.report(&events);
             self.report_motion_change(ship_input);
@@ -1138,6 +1164,11 @@ impl Sandbox {
                 break;
             }
         }
+        ticks
+    }
+
+    /// The rest of a frame's update, once the game has run.
+    fn after_run(&mut self, now: Instant, dt: Duration, ticks: u32) {
         self.send_position_if_due();
         self.training_frame();
         if self.net.as_ref().is_some_and(|n| !n.is_replay())
@@ -1734,6 +1765,7 @@ impl Sandbox {
             match ev {
                 SessionEvent::EnteredArena { pid } => {
                     self.dare_hud.clear(); // the zone resends what is live after our hello
+                    self.replays.left_arena();
                     self.leave_arena(pid)
                 }
                 SessionEvent::Playing if self.arena_change => {
@@ -2083,7 +2115,11 @@ impl Sandbox {
                     }
                 }
                 SessionEvent::DareHud(bytes) => {
-                    if !self.dare_hud.apply(&bytes, self.clock) {
+                    // The client extensions share the packet; the replay policy's
+                    // messages are its own.
+                    if self.replays.policy.apply(&bytes).is_some() {
+                        log::debug!("replay policy: {:?}", self.replays.policy);
+                    } else if !self.dare_hud.apply(&bytes, self.clock) {
                         log::debug!("dare hud: unreadable packet ({} bytes)", bytes.len());
                     }
                 }
@@ -2298,6 +2334,7 @@ impl Sandbox {
             self.chat.namelen = view.name_width.clamp(1, crate::config::NAME_WIDTH_MAX) as usize;
         }
         self.view = *view;
+        self.apply_watch_settings(view.killcam, view.replay_minutes);
     }
 
     /// Screen pixels to each pixel of the HUD, chat and menus: the display's
@@ -3024,7 +3061,10 @@ impl Sandbox {
         self.fps.frame(now);
         self.perf.drew(now);
         let alpha = self.acc.as_secs_f32() / TICK.as_secs_f32();
-        let cam = self.camera(alpha);
+        // The killcam draws a moment of its film instead of now.
+        let film = self.film_in();
+        let alpha = film.map_or(alpha, |(_, a)| a);
+        let cam = film.map_or_else(|| self.camera(alpha), |(cam, _)| cam);
         let tints = self.palette.text_tints();
         // Before the canvases below take a copy of `self.atlas`, or they spend the
         // frame drawing the old atlas with the new art's regions.
@@ -3053,6 +3093,9 @@ impl Sandbox {
         );
         view::draw_world(self, &c, &ui, r, alpha);
         hud::draw(self, &ui, r);
+        if film.is_some() {
+            self.film_out();
+        }
         let (clock, refs) = (self.clock, self.screen_refs);
         self.lvz.draw(layer::AFTER_GAUGES, &c, &ui, r, clock, &refs);
         if self.hud_shows(HudPart::Statbox) {
@@ -3080,6 +3123,7 @@ impl Sandbox {
         if self.news_open {
             self.draw_news(&ui, r);
         }
+        self.draw_watching(&ui, r);
         if self.help_open {
             self.draw_help(&ui, r);
         }
@@ -3108,7 +3152,7 @@ impl Sandbox {
 
     /// Recording the visit to a replay file.
     pub(super) fn recording(&self) -> bool {
-        self.net.as_ref().is_some_and(|n| n.session.recording())
+        self.net.as_ref().is_some_and(|n| n.recording_to_file())
     }
 
     /// The players the stat box lists: everyone in the arena online, just you offline.

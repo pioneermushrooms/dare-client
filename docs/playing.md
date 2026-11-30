@@ -149,7 +149,7 @@ directory at all. An empty value brings the built-in list back.
 
 For a local test directory, see [testing.md](testing.md).
 
-## Replays
+## Replays, the killcam and spectating
 
 ```sh
 oss-client --server zone:5000 --name YourName --record visit.ossr
@@ -161,6 +161,52 @@ the LVZ files, into one `.ossr` file. `--replay` plays it back with no server at
 spectating and following the player who recorded it. A recording that was cut short still
 plays — the format is described in
 [oss-core's docs/formats/replay.md](https://github.com/DangerMouseUK/oss-core/blob/main/docs/formats/replay.md).
+In the browser, drop an `.ossr` file on the page before entering to watch it.
+
+**Saving the last few minutes.** Every visit keeps its last five minutes in memory, so there
+is no need to have started a recording: **F9** saves them as an `.ossr` (in `replays/` in the
+settings folder, or as a download in the browser). The clip carries what playback needs to
+stand the arena up — the map, the LVZ, the players and the score board — and plays from its
+first second. `[replay] save_minutes` sets how much is kept (1-60).
+
+**Playback controls:**
+
+| Key | Does |
+|---|---|
+| Space | Pause and play |
+| `-` / `=` | Slower / faster (¼× to 16×) |
+| `,` / `.` | Back / forward 5 seconds (30 with Shift) |
+| Click on the bar | Seek there |
+
+Going back starts the recording again and runs it forward to the point asked for, quickly
+and without sound.
+
+**The killcam.** When you die, the seconds before it play again from the ship that killed
+you, once your own explosion has been seen. It fits itself into the wait before your ship is
+back (`Kill:EnterDelay`): played faster when the wait is short, skipped when it is too short
+even for that, and it ends the moment you can fly. Esc or a fire key skips it. It is the
+client's own record of what it saw, so nothing is asked of the zone. `[replay] killcam = no`
+turns it off.
+
+**The spectator camera** (spectating live, or watching a replay):
+
+| Key | Does |
+|---|---|
+| Arrows | Free camera (Shift moves it faster) |
+| Ctrl | Follow the player selected in the stat box |
+| `]` / `[` | Follow the next / previous player |
+| `\` | Auto: the camera stays on the busiest fight and moves on when another is clearly busier |
+
+The line at the bottom says which the camera is doing. These keys, and the playback ones,
+belong to the game only while spectating or watching a replay; anywhere else they type into
+chat as ever, so a line can still start with `=`.
+
+**What a zone can turn off.** An arena can turn off the killcam (it shows the killer's
+surroundings, which a competitive arena may not want), saving replays, and the free
+spectator camera (spectators then follow a player, or auto). It does so with an
+experimental client extension: packet `0x3F`, extension `130`, message `1`, then one byte of
+bits — 1 the killcam, 2 saving, 4 the free camera. With no message everything is allowed,
+and the setting lasts until the next arena change.
 
 ## The offline sandbox
 

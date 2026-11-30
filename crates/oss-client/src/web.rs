@@ -63,6 +63,51 @@ extern "C" {
 
     #[wasm_bindgen(js_namespace = globalThis, js_name = dareSaveSettings, catch)]
     fn js_save_settings(text: &str) -> Result<JsValue, JsValue>;
+
+    #[wasm_bindgen(js_namespace = globalThis, js_name = dareSaveFile, catch)]
+    fn js_save_file(name: &str, data: &[u8]) -> Result<JsValue, JsValue>;
+}
+
+/// Hands the page a file to offer as a download (a saved replay).
+pub(crate) fn save_file(name: &str, data: &[u8]) -> Result<(), String> {
+    js_save_file(name, data)
+        .map(|_| ())
+        .map_err(|_| "this page can't save files".to_string())
+}
+
+/// A replay the page handed over, waiting for the game to open it by name.
+static REPLAY: std::sync::Mutex<Option<(String, Vec<u8>)>> = std::sync::Mutex::new(None);
+
+/// The replay [`start_replay`] was given, if `name` is it.
+pub(crate) fn take_replay(name: &str) -> Option<Vec<u8>> {
+    let mut held = REPLAY.lock().unwrap_or_else(|e| e.into_inner());
+    match held.take() {
+        Some((n, data)) if n == name => Some(data),
+        other => {
+            *held = other;
+            None
+        }
+    }
+}
+
+/// Plays a replay file the page has read (`name` and its bytes), with the
+/// controls and the spectator camera. `local` is the settings file as this
+/// browser last saved it (empty for the defaults). Leaving goes back to the page.
+#[wasm_bindgen]
+pub fn start_replay(name: &str, data: Vec<u8>, local: Option<String>) -> Result<(), JsValue> {
+    if log::set_logger(&LOGGER).is_ok() {
+        log::set_max_level(log::LevelFilter::Info);
+    }
+    std::panic::set_hook(Box::new(|error| log_error(&error.to_string())));
+    let mut options = crate::options(std::iter::empty())
+        .map_err(|error| JsValue::from_str(&error))?
+        .ok_or_else(|| JsValue::from_str("Dare client options unavailable"))?;
+    options.directories.clear();
+    *REPLAY.lock().unwrap_or_else(|e| e.into_inner()) = Some((name.to_string(), data));
+    options.mode = crate::app::Mode::Replay(std::path::PathBuf::from(name));
+    apply_browser_settings(&mut options, local.as_deref().unwrap_or(""), "");
+    STARTED_FROM_PAGE.store(true, std::sync::atomic::Ordering::Relaxed);
+    crate::run(options).map_err(|error| JsValue::from_str(&error))
 }
 
 /// Hands the page the whole settings file, as the settings window's Save has

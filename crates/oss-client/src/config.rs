@@ -235,6 +235,10 @@ pub struct GameView {
     pub frame_rate: FrameRate,
     /// Voice lines and chat sounds, 0-100, under the master volume.
     pub voice_volume: u32,
+    /// Show the killcam when you die (where the arena allows it).
+    pub killcam: bool,
+    /// How many minutes the save-replay key saves, 1-60.
+    pub replay_minutes: u32,
 }
 
 impl Default for GameView {
@@ -248,6 +252,8 @@ impl Default for GameView {
             name_width: crate::game::chat::DEFAULT_NAMELEN as u32,
             frame_rate: FrameRate::default(),
             voice_volume: 100,
+            killcam: true,
+            replay_minutes: REPLAY_MINUTES.2,
         }
     }
 }
@@ -256,6 +262,8 @@ impl Default for GameView {
 pub const HUD_SIZE: (u32, u32, u32) = (50, 300, 25);
 pub const RADAR_SIZE: (u32, u32, u32) = (50, 250, 25);
 pub const RADAR_ZOOM: (u32, u32, u32) = (25, 400, 25);
+/// Minutes the save-replay key saves: least, most and the default.
+pub const REPLAY_MINUTES: (u32, u32, u32) = (1, 60, 5);
 /// The most chat lines a setting asks for (the log's own ceiling).
 pub const CHAT_LINES_MAX: u32 = 20;
 /// The widest sender column (`?namelen` stops there too).
@@ -411,6 +419,9 @@ impl Config {
                     number(value, 1, NAME_WIDTH_MAX).map(|n| c.view.name_width = n)
                 }
                 ("audio", "voice_volume") => number(value, 0, 100).map(|n| c.view.voice_volume = n),
+                ("replay", "killcam") => flag(value).map(|b| c.view.killcam = b),
+                ("replay", "save_minutes") => number(value, REPLAY_MINUTES.0, REPLAY_MINUTES.1)
+                    .map(|n| c.view.replay_minutes = n),
                 ("network", "identity") => flag(value).map(|b| c.identity = b),
                 // Kept as written: which words are good depends on the mechanisms
                 // the build has, and a word this build does not know is not this
@@ -552,6 +563,12 @@ impl Config {
             self.view.chat_lines.unwrap_or(0),
             self.view.name_width,
             self.voice,
+        );
+        s += &format!(
+            "[replay]\n\
+             killcam = {}       ; replay your death from the killer's ship (Esc or fire skips it)\n\
+             save_minutes = {}  ; how much the save-replay key (F9) saves, {}-{} minutes\n\n",
+            self.view.killcam, self.view.replay_minutes, REPLAY_MINUTES.0, REPLAY_MINUTES.1,
         );
         s += &format!(
             "[accessibility]\n\
@@ -881,6 +898,8 @@ mod tests {
                 name_width: 14,
                 frame_rate: FrameRate::Detail,
                 voice_volume: 40,
+                killcam: false,
+                replay_minutes: 12,
             },
             pad: {
                 let mut p = PadBindings::default();

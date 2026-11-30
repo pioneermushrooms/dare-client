@@ -124,7 +124,7 @@ impl Sandbox {
             self.arena_settings_outcome(out);
             return None;
         }
-        if self.click_arena_list(x, y) {
+        if self.click_arena_list(x, y) || (!self.menu && self.timeline_click(x, y)) {
             return None;
         }
         if !self.menu {

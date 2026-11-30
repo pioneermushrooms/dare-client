@@ -176,6 +176,11 @@ impl Player {
         &self.replay.records[start..self.next]
     }
 
+    /// Starts again from the first record.
+    pub fn rewind(&mut self) {
+        self.next = 0;
+    }
+
     /// Every record has been handed out.
     pub fn finished(&self) -> bool {
         self.next >= self.replay.records.len()
