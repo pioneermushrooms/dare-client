@@ -453,6 +453,14 @@ impl Sandbox {
         let (art, atlas_size, atlas_pixels) =
             custom_ships::load_art(dir, tileset, &std::collections::HashMap::new())?;
         let atlas = renderer.create_texture(atlas_size, atlas_size, &atlas_pixels);
+        let none = std::collections::HashMap::new();
+        let built = super::lighting::Atlas {
+            texture: atlas,
+            art: &art,
+            size: atlas_size,
+            pixels: &atlas_pixels,
+        };
+        super::lighting::apply(renderer, built, dir, &none, None);
         Ok(Self::assemble(
             (art, atlas, custom_ships_seen),
             dir,
@@ -2178,6 +2186,19 @@ impl Sandbox {
                 // `self.atlas` after this runs.
                 r.free_texture(self.atlas);
                 self.atlas = r.create_texture(size, size, &pixels);
+                let built = super::lighting::Atlas {
+                    texture: self.atlas,
+                    art: &art,
+                    size,
+                    pixels: &pixels,
+                };
+                super::lighting::apply(
+                    r,
+                    built,
+                    &self.asset_dirs,
+                    &self.lvz.art_overrides,
+                    self.lvz.file(super::lighting::LOOK_FILE),
+                );
                 self.art = art;
                 self.map_revision += 1;
             }
@@ -3051,7 +3072,15 @@ impl Sandbox {
             self.spectating,
             &self.radar_line,
         );
+        // Lighting under the player's clarity caps, which a zone never overrides.
+        let caps = super::clarity::current();
+        r.begin_world(crate::gfx::LightCaps {
+            light: caps.light_factor(),
+            bloom: caps.bloom_factor(),
+            flash: caps.flash_factor(),
+        });
         view::draw_world(self, &c, &ui, r, alpha);
+        r.end_world();
         hud::draw(self, &ui, r);
         let (clock, refs) = (self.clock, self.screen_refs);
         self.lvz.draw(layer::AFTER_GAUGES, &c, &ui, r, clock, &refs);
