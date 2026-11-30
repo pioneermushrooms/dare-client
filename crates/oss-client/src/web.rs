@@ -72,6 +72,27 @@ pub(crate) fn save_settings(text: &str) -> bool {
     js_save_settings(text).is_ok_and(|v| v.as_bool() != Some(false))
 }
 
+/// Says `line` with the browser's own speech synthesis, which queues lines
+/// and says them in turn. Needs nothing from the page: a browser without
+/// speech says nothing.
+pub(crate) fn speak(line: &str) {
+    use js_sys::{Array, Function, Reflect};
+    use wasm_bindgen::JsCast;
+    let global = js_sys::global();
+    let said = (|| -> Result<(), JsValue> {
+        let synth = Reflect::get(&global, &JsValue::from_str("speechSynthesis"))?;
+        let ctor = Reflect::get(&global, &JsValue::from_str("SpeechSynthesisUtterance"))?;
+        let ctor = ctor.dyn_into::<Function>()?;
+        let utterance = Reflect::construct(&ctor, &Array::of1(&JsValue::from_str(line)))?;
+        let speak = Reflect::get(&synth, &JsValue::from_str("speak"))?.dyn_into::<Function>()?;
+        speak.call1(&synth, &utterance)?;
+        Ok(())
+    })();
+    if let Err(e) = said {
+        log::debug!("speech unavailable: {e:?}");
+    }
+}
+
 /// Tells the page where the way into the arena has got to, so its loader can
 /// show the same steps and hand over to the game's own screen without a jump:
 /// `stage` is a [`crate::game::online::Stage::key`] (or `playing` once the arena

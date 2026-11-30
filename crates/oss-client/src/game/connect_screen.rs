@@ -309,6 +309,13 @@ impl Warp {
         let dt = self.last.map_or(0.0, |l| (t - l).clamp(0.0, 0.05));
         self.last = Some(t);
         self.advance(net, t, dt);
+        // With motion reduced the tunnel holds still: the stars stay where
+        // they are, and only the words say how far the way in has got.
+        let dt = if crate::game::clarity::current().reduce_motion {
+            0.0
+        } else {
+            dt
+        };
         let (vw, vh) = (c.view_w, c.view_h);
         c.rect(r, 0.0, 0.0, vw, vh, BACKGROUND);
         let (cx, cy) = (vw / 2.0, vh / 2.0);
