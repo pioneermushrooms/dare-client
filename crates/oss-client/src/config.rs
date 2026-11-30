@@ -79,6 +79,10 @@ pub struct Config {
     pub macros: Vec<(Binding, String)>,
     /// Accessibility: colour palette.
     pub palette: crate::game::palette::PaletteKind,
+    /// Accessibility: text sizes, chat backing and spoken chat.
+    pub access: crate::game::access::Access,
+    /// The player's clarity caps (`[clarity]`), which no zone overrides.
+    pub clarity: crate::game::clarity::Clarity,
     /// The HUD, the radar, chat and the rest of what is drawn over the world.
     pub view: GameView,
     /// Gamepad buttons per action (the left stick always steers).
@@ -116,6 +120,8 @@ impl Default for Config {
             bindings: Bindings::default(),
             macros: Vec::new(),
             palette: Default::default(),
+            access: Default::default(),
+            clarity: Default::default(),
             view: GameView::default(),
             pad: PadBindings::default(),
             directories: DEFAULT_DIRECTORIES.iter().map(|&s| s.to_owned()).collect(),
@@ -396,6 +402,13 @@ impl Config {
                 ("accessibility", "ui_scale") => {
                     number(value, 0, 4).map(|n| c.view.hud_size = (100 + 50 * n).min(HUD_SIZE.1))
                 }
+                ("accessibility", k) if crate::game::access::KEYS.contains(&k) => {
+                    c.access.set(k, value).unwrap_or(Ok(()))
+                }
+                ("clarity", k) => c
+                    .clarity
+                    .set(k, value)
+                    .unwrap_or_else(|| Err(format!("unknown setting `{k}` in [clarity]"))),
                 ("hud", "size") => stepped(value, HUD_SIZE).map(|n| c.view.hud_size = n),
                 ("hud", "radar_size") => stepped(value, RADAR_SIZE).map(|n| c.view.radar_size = n),
                 ("hud", "radar_zoom") => stepped(value, RADAR_ZOOM).map(|n| c.view.radar_zoom = n),
@@ -555,9 +568,11 @@ impl Config {
         );
         s += &format!(
             "[accessibility]\n\
-             palette = {}  ; standard, deuteranopia, protanopia, tritanopia, high_contrast\n\n",
+             palette = {}  ; standard, deuteranopia, protanopia, tritanopia, high_contrast\n{}\n",
             self.palette.name(),
+            self.access.to_text(),
         );
+        s += &self.clarity.to_text();
         let order = MechanismPolicy::automatic(mechanisms).automatic_line(mechanisms);
         let names: Vec<&str> = mechanisms.ids().map(|id| id.as_str()).collect();
         s += &format!(
@@ -872,6 +887,20 @@ mod tests {
             mute: true,
             volume: 25,
             palette: crate::game::palette::PaletteKind::Tritanopia,
+            access: crate::game::access::Access {
+                chat_size: 200,
+                menu_size: 150,
+                text_backing: true,
+                speech: crate::game::access::Speech::Private,
+            },
+            clarity: crate::game::clarity::Clarity {
+                background: 30,
+                flash: 50,
+                shake: 0,
+                light: 80,
+                bloom: 10,
+                reduce_motion: true,
+            },
             view: GameView {
                 hud_size: 150,
                 radar_size: 75,
