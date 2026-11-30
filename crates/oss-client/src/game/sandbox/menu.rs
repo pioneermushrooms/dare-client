@@ -12,6 +12,17 @@ use crate::gfx::Renderer;
 impl Sandbox {
     /// Keys while the menu is up.
     pub(super) fn menu_input(&mut self, edges: &[Action], strokes: &[Stroke]) {
+        if self.zone_tables.is_open() {
+            match self.zone_tables.input(strokes) {
+                crate::game::zone_table::TableAction::Send(cmd) => self.send_chat_line(&cmd),
+                crate::game::zone_table::TableAction::Close => {
+                    self.menu = false;
+                    self.chat.scroll_to_bottom();
+                }
+                crate::game::zone_table::TableAction::None => {}
+            }
+            return;
+        }
         if self.bot_menu {
             self.bot_menu_input(strokes);
             return;
@@ -219,6 +230,10 @@ impl Sandbox {
     /// the menu reads characters, so a click that could only press a key code
     /// would do nothing here, exactly as `--press` could not.
     pub(super) fn draw_menu(&mut self, c: &Canvas, r: &mut Renderer) {
+        if self.zone_tables.is_open() {
+            self.menu_spots = self.zone_tables.draw(c, r);
+            return;
+        }
         if self.bot_menu {
             self.draw_bot_menu(c, r);
             return;

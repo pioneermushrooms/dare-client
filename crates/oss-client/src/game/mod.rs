@@ -35,4 +35,5 @@ pub mod tutorial_script;
 pub mod view;
 pub mod voice;
 mod voice_table;
+pub mod zone_table;
 pub mod zones;
