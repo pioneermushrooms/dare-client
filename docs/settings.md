@@ -96,7 +96,7 @@ and 0 is none.
 | `background` | The starfield and the zone's background images |
 | `flash` | Explosions and glows (an explosion still shows faintly at 0, since where it went off is part of the game) |
 | `shake` | The screen shake from a bomb hit |
-| `light` | A zone's lighting |
+| `light` | A zone's lighting: the light shots and explosions cast on walls ([lighting.md](lighting.md)) |
 | `bloom` | A zone's bloom |
 | `reduce_motion` | true: no shake, nothing pulsing or blinking, a still warp tunnel while connecting |
 
