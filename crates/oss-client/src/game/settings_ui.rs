@@ -1923,10 +1923,7 @@ mod tests {
     fn the_clarity_section_caps_and_reduces_motion() {
         let mut ui = SettingsUi::new_at(Config::default(), Some(Section::Clarity));
         assert_eq!(ui.current(), Some(Row::Cap("background")));
-        assert_eq!(
-            ui.value(Row::Cap("background")),
-            "100% (as the zone has it)"
-        );
+        assert_eq!(ui.value(Row::Cap("background")), "100% (no cap)");
         press(&mut ui, &[KeyCode::ArrowLeft; 3]);
         assert_eq!(ui.cfg.clarity.background, 70);
         assert_eq!(ui.value(Row::Cap("background")), "70% at most");
