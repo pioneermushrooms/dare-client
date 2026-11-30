@@ -298,9 +298,18 @@ mod cvd {
             (PaletteKind::Protanopia, Vision::Protanopia),
             (PaletteKind::Tritanopia, Vision::Tritanopia),
         ] {
+            let energy: Vec<([f32; 4], &str)> = ["full", "half", "low"]
+                .into_iter()
+                .enumerate()
+                .map(|(band, name)| {
+                    let rgba = crate::game::access::energy_rgba(palette, band as u32);
+                    (rgba.expect("a tinted palette"), name)
+                })
+                .collect();
             for (what, colors) in [
                 ("radar marks", mark_colors(palette)),
                 ("chat colours", text_colors(palette)),
+                ("energy bar", energy),
             ] {
                 let (d, pair) = closest_pair(&colors, vision);
                 assert!(

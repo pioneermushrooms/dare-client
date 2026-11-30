@@ -217,7 +217,26 @@ impl Lvz {
                 Ok(d) => {
                     let file_name = String::from_utf8_lossy(&s.name).to_ascii_lowercase();
                     let stem = file_name.split('.').next().unwrap_or_default().to_string();
-                    if is_sound(&file_name) {
+                    // `bombs.emissive.bm2`: the glowing pixels of `bombs`, kept under
+                    // `bombs.emissive` (its stem alone would replace `bombs` itself).
+                    let mask = file_name
+                        .rsplit_once('.')
+                        .map(|(name, _)| name)
+                        .filter(|name| name.ends_with(super::lighting::EMISSIVE_SUFFIX));
+                    if let Some(mask) = mask {
+                        match decode_image(&d) {
+                            Ok(mut img) => {
+                                img.key_black_transparent();
+                                log::info!("{name}: {file_name} is an emissive mask");
+                                self.art_overrides.insert(mask.to_string(), img);
+                                self.art_changed = true;
+                            }
+                            Err(e) => log::warn!("{name}: {file_name}: {e}"),
+                        }
+                    } else if file_name == super::lighting::LOOK_FILE {
+                        // The zone's look; read when the atlas is rebuilt.
+                        self.art_changed = true;
+                    } else if is_sound(&file_name) {
                         // A sound pack names its files after the graphics they go
                         // with -- `explode0.wav` beside `explode0.bm2` -- so the stem
                         // alone said "this replaces a standard sheet" and the decoder
@@ -442,9 +461,10 @@ impl Lvz {
         self.images.clear();
         self.objects.clear();
         self.pending.clear();
+        let had_look = self.files.contains_key(super::lighting::LOOK_FILE);
         self.files.clear();
         self.unresolved.clear();
-        if !self.art_overrides.is_empty() {
+        if !self.art_overrides.is_empty() || had_look {
             self.art_overrides.clear();
             self.art_changed = true;
         }
@@ -775,6 +795,32 @@ mod tests {
         assert!(lvz.art_changed);
         // Black was keyed out as in object images.
         assert_eq!(lvz.art_overrides["ship3"].pixel(0, 0).unwrap()[3], 255);
+    }
+
+    /// `bombs.emissive.bm2` is the mask for `bombs`, and must not replace `bombs`
+    /// itself; `lighting.ini` is kept for the atlas rebuild, and leaving the arena
+    /// drops both.
+    #[test]
+    fn emissive_masks_and_the_look_file_do_not_replace_sheets() {
+        let bytes = LvzFile {
+            sections: vec![
+                Section::new(b"Bombs.Emissive.bm2", 0, &sheet()),
+                Section::new(b"lighting.ini", 0, b"intensity = 30\n"),
+            ],
+        }
+        .to_bytes();
+        let mut lvz = Lvz::default();
+        lvz.add_file("glow.lvz", &bytes, 0.0).unwrap();
+        let names: Vec<&str> = lvz.art_overrides.keys().map(String::as_str).collect();
+        assert_eq!(names, ["bombs.emissive"]);
+        assert_eq!(lvz.file("lighting.ini"), Some(&b"intensity = 30\n"[..]));
+        assert!(lvz.art_changed);
+
+        lvz.art_changed = false;
+        lvz.art_overrides.clear();
+        lvz.clear();
+        assert!(lvz.art_changed, "the zone's look goes with its arena");
+        assert_eq!(lvz.file("lighting.ini"), None);
     }
 
     /// Trench Wars' `entermsg.lvz`, which is the file that made `CLV1` worth
