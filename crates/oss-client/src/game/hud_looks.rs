@@ -33,7 +33,11 @@ pub fn ring_dots(cx: f32, cy: f32, radius: f32, fill: f32, n: usize) -> Vec<(f32
     (0..n)
         .map(|i| {
             let a = i as f32 / n as f32 * std::f32::consts::TAU;
-            (cx + radius * a.sin(), cy - radius * a.cos(), (i as f32 + 0.5) / (n as f32) < fill)
+            (
+                cx + radius * a.sin(),
+                cy - radius * a.cos(),
+                (i as f32 + 0.5) / (n as f32) < fill,
+            )
         })
         .collect()
 }
@@ -80,7 +84,15 @@ pub fn strip_x(age: f32, view_w: f32) -> f32 {
 // ---- drawing ------------------------------------------------------------------------------------
 
 /// `s` in the HUD font at `scale`, tinted, centred on `cx` (`rgba` already through [`palette`]).
-pub fn text_scaled(c: &Canvas, r: &mut Renderer, cx: f32, y: f32, scale: f32, rgba: [f32; 4], s: &str) {
+pub fn text_scaled(
+    c: &Canvas,
+    r: &mut Renderer,
+    cx: f32,
+    y: f32,
+    scale: f32,
+    rgba: [f32; 4],
+    s: &str,
+) {
     let w = 8.0 * scale;
     let x0 = (cx - s.chars().count() as f32 * w / 2.0).floor();
     for (i, ch) in s.chars().enumerate() {
@@ -102,7 +114,13 @@ fn with_alpha(mut c: [f32; 4], a: f32) -> [f32; 4] {
 /// Seven-segment digits (and `:` `.`) centred on `cx`, with a soft glow.
 fn digital(c: &Canvas, r: &mut Renderer, cx: f32, y: f32, scale: f32, rgba: [f32; 4], s: &str) {
     let (w, h, t): (f32, f32, f32) = (10.0 * scale, 18.0 * scale, (2.0 * scale).max(1.0));
-    let cell = |ch: char| if ch == ':' || ch == '.' { w * 0.5 } else { w + 2.0 * scale };
+    let cell = |ch: char| {
+        if ch == ':' || ch == '.' {
+            w * 0.5
+        } else {
+            w + 2.0 * scale
+        }
+    };
     let total: f32 = s.chars().map(cell).sum();
     let mut x = (cx - total / 2.0).floor();
     for ch in s.chars() {
@@ -115,17 +133,24 @@ fn digital(c: &Canvas, r: &mut Renderer, cx: f32, y: f32, scale: f32, rgba: [f32
         } else {
             let bits = segments(ch);
             let seg = [
-                (x + t, y, w - 2.0 * t, t),                       // a
-                (x + w - t, y + t, t, h / 2.0 - t),               // b
-                (x + w - t, y + h / 2.0, t, h / 2.0 - t),         // c
-                (x + t, y + h - t, w - 2.0 * t, t),               // d
-                (x, y + h / 2.0, t, h / 2.0 - t),                 // e
-                (x, y + t, t, h / 2.0 - t),                       // f
-                (x + t, y + h / 2.0 - t / 2.0, w - 2.0 * t, t),   // g
+                (x + t, y, w - 2.0 * t, t),                     // a
+                (x + w - t, y + t, t, h / 2.0 - t),             // b
+                (x + w - t, y + h / 2.0, t, h / 2.0 - t),       // c
+                (x + t, y + h - t, w - 2.0 * t, t),             // d
+                (x, y + h / 2.0, t, h / 2.0 - t),               // e
+                (x, y + t, t, h / 2.0 - t),                     // f
+                (x + t, y + h / 2.0 - t / 2.0, w - 2.0 * t, t), // g
             ];
             for (i, &(sx, sy, sw, sh)) in seg.iter().enumerate() {
                 if bits & (1 << i) != 0 {
-                    c.rect(r, sx - t * 0.5, sy - t * 0.5, sw + t, sh + t, with_alpha(rgba, 0.25)); // glow
+                    c.rect(
+                        r,
+                        sx - t * 0.5,
+                        sy - t * 0.5,
+                        sw + t,
+                        sh + t,
+                        with_alpha(rgba, 0.25),
+                    ); // glow
                     c.rect(r, sx, sy, sw, sh, rgba);
                 } else {
                     c.rect(r, sx, sy, sw, sh, with_alpha(rgba, 0.07)); // the unlit segment, faintly
@@ -168,7 +193,11 @@ pub fn draw_timer(
     let text = super::dare_hud::timer_text(value);
     let rgba = palette(rgba);
     // the last ten seconds of a countdown turn red
-    let urgent = if counting_down && value < 10.0 { palette(RED) } else { rgba };
+    let urgent = if counting_down && value < 10.0 {
+        palette(RED)
+    } else {
+        rgba
+    };
     let k: f32 = if large { 1.5 } else { 1.0 };
     match look {
         BIG_CENTRE => {
@@ -178,15 +207,29 @@ pub fn draw_timer(
             let Some(t) = big_centre(raw) else { return };
             let age = if raw > 0.0 { raw.ceil() - raw } else { -raw };
             let scale = (if large { 8.0 } else { 6.0 }) * pop_scale(1.0 - age.min(1.0)).max(0.6);
-            let col = with_alpha(if raw <= 0.0 { rgba } else { urgent }, (1.0 - (age - 0.6).max(0.0) * 2.0).clamp(0.2, 1.0));
+            let col = with_alpha(
+                if raw <= 0.0 { rgba } else { urgent },
+                (1.0 - (age - 0.6).max(0.0) * 2.0).clamp(0.2, 1.0),
+            );
             text_scaled(c, r, cx, y, scale, col, &t);
         }
         BAR => {
             let w = (120.0 * k).floor();
-            let line = if label.is_empty() { text.clone() } else { format!("{label} {text}") };
+            let line = if label.is_empty() {
+                text.clone()
+            } else {
+                format!("{label} {text}")
+            };
             text_scaled(c, r, cx, y, 1.0, rgba, &line);
             let (x0, by, h) = ((cx - w / 2.0).floor(), y + 14.0, (8.0 * k).floor());
-            c.rect(r, x0 - 1.0, by - 1.0, w + 2.0, h + 2.0, with_alpha(rgba, 0.6));
+            c.rect(
+                r,
+                x0 - 1.0,
+                by - 1.0,
+                w + 2.0,
+                h + 2.0,
+                with_alpha(rgba, 0.6),
+            );
             c.rect(r, x0, by, w, h, DARK);
             let f = bar_fill(value, total);
             c.rect(r, x0, by, (w * f).floor(), h, urgent);
@@ -201,7 +244,14 @@ pub fn draw_timer(
             let cy = top + radius + 4.0;
             let dot = (3.0 * k).max(2.0);
             for (x, yy, full) in ring_dots(cx, cy, radius, bar_fill(value, total), 48) {
-                c.rect(r, x - dot / 2.0, yy - dot / 2.0, dot, dot, if full { urgent } else { DARK });
+                c.rect(
+                    r,
+                    x - dot / 2.0,
+                    yy - dot / 2.0,
+                    dot,
+                    dot,
+                    if full { urgent } else { DARK },
+                );
             }
             text_scaled(c, r, cx, cy - 6.0, 1.0, urgent, &text);
         }
@@ -225,7 +275,17 @@ pub fn draw_timer(
 }
 
 /// A line of text (score line, lives) in its look, top centre at (cx, y).
-pub fn draw_text(c: &Canvas, r: &mut Renderer, cx: f32, y: f32, look: u8, large: bool, rgba: [f32; 4], text: &str) {
+#[allow(clippy::too_many_arguments)]
+pub fn draw_text(
+    c: &Canvas,
+    r: &mut Renderer,
+    cx: f32,
+    y: f32,
+    look: u8,
+    large: bool,
+    rgba: [f32; 4],
+    text: &str,
+) {
     let rgba = palette(rgba);
     let scale = if large { 2.0 } else { 1.0 };
     if look == DIGITAL {
@@ -274,14 +334,31 @@ pub fn draw_banner(
 /// Size of a board (w, h).
 pub fn board_size(large: bool, title: &str, lines: &[([f32; 4], String)]) -> (f32, f32) {
     let scale = if large { 2.0 } else { 1.0 };
-    let longest = lines.iter().map(|l| l.1.chars().count()).chain([title.chars().count()]).max().unwrap_or(0);
+    let longest = lines
+        .iter()
+        .map(|l| l.1.chars().count())
+        .chain([title.chars().count()])
+        .max()
+        .unwrap_or(0);
     let rows = lines.len() + usize::from(!title.is_empty());
-    (longest as f32 * 8.0 * scale + 16.0, rows as f32 * 13.0 * scale + 10.0)
+    (
+        longest as f32 * 8.0 * scale + 16.0,
+        rows as f32 * 13.0 * scale + 10.0,
+    )
 }
 
 /// A board: a dark panel with the title and a line per entry, each in its colour; top centre at (cx, y).
 #[allow(clippy::too_many_arguments)]
-pub fn draw_board(c: &Canvas, r: &mut Renderer, cx: f32, y: f32, look: u8, large: bool, title: &str, lines: &[([f32; 4], String)]) {
+pub fn draw_board(
+    c: &Canvas,
+    r: &mut Renderer,
+    cx: f32,
+    y: f32,
+    look: u8,
+    large: bool,
+    title: &str,
+    lines: &[([f32; 4], String)],
+) {
     let scale = if large { 2.0 } else { 1.0 };
     let (w, h) = board_size(large, title, lines);
     let x0 = (cx - w / 2.0).floor();
@@ -317,7 +394,10 @@ mod tests {
         let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
         assert!(near(d[0].0, 100.0) && near(d[0].1, 90.0)); // 12 o'clock
         assert!(near(d[1].0, 110.0) && near(d[1].1, 100.0)); // 3 o'clock
-        assert_eq!(d.iter().map(|p| p.2).collect::<Vec<_>>(), vec![true, true, false, false]);
+        assert_eq!(
+            d.iter().map(|p| p.2).collect::<Vec<_>>(),
+            vec![true, true, false, false]
+        );
     }
 
     #[test]

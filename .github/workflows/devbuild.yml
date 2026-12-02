@@ -168,14 +168,16 @@ jobs:
         with:
           path: oss-client
 
-      # An empty `ref` is actions/checkout's documented default: oss-core's
-      # default branch. release.yml resolves a ref carefully because a release
-      # must say what it was built from; this one records the commit in the job
-      # summary instead, which is as much provenance as a dev build needs.
+      # The `core_ref` input if given, else the commit pinned in oss-core.rev.
+      # The commit actually built is also recorded in the job summary.
+      - name: oss-core ref (input, else the pin in oss-core.rev)
+        id: core
+        shell: bash
+        run: rev="${{ inputs.core_ref }}"; [ -n "$rev" ] || rev="$(tr -d '[:space:]' < oss-core.rev)"; test -n "$rev"; echo "rev=$rev" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
-          repository: DangerMouseUK/oss-core
-          ref: ${{ inputs.core_ref }}
+          repository: subspace-foundation/oss-core
+          ref: ${{ steps.core.outputs.rev }}
           path: oss-core
 
       - name: Linux system libraries (windowing, audio, gamepad)
