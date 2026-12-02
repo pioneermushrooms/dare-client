@@ -2276,6 +2276,7 @@ dependencies = [
  "gilrs",
  "jiff",
  "js-sys",
+ "libm",
  "log",
  "oss-assets",
  "oss-brain",
