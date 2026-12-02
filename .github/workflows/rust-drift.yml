@@ -94,7 +94,7 @@ jobs:
       - name: oss-core pin (oss-core.rev)
         id: core
         shell: bash
-        run: echo "rev=$(tr -d '[:space:]' < oss-client/oss-core.rev)" >> "$GITHUB_OUTPUT"
+        run: rev="$(tr -d '[:space:]' < oss-core.rev)"; test -n "$rev"; echo "rev=$rev" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           repository: subspace-foundation/oss-core

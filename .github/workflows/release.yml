@@ -191,7 +191,7 @@ jobs:
           ref="${{ inputs.core_ref }}"
           if [ -z "$ref" ]; then
             # This fork builds against the oss-core commit pinned in oss-core.rev (exact, reproducible).
-            ref="$(tr -d '[:space:]' < oss-client/oss-core.rev)"
+            ref="$(tr -d '[:space:]' < oss-core.rev)"; test -n "$ref"
             echo "Building against the pinned oss-core ${ref}."
           fi
           echo "ref=${ref}" >> "$GITHUB_OUTPUT"
