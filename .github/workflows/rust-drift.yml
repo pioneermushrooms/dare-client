@@ -91,9 +91,14 @@ jobs:
         with:
           path: oss-client
         continue-on-error: true
+      - name: oss-core pin (oss-core.rev)
+        id: core
+        shell: bash
+        run: echo "rev=$(tr -d '[:space:]' < oss-client/oss-core.rev)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
-          repository: DangerMouseUK/oss-core
+          repository: subspace-foundation/oss-core
+          ref: ${{ steps.core.outputs.rev }}
           path: oss-core
         continue-on-error: true
 
