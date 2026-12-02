@@ -554,7 +554,10 @@ fn inside_polygon(points: &[(f64, f64)], u: f64, v: f64) -> bool {
 /// order, as the LVZ's `colourAt`, so at the eight compass points the two are
 /// the same pixels.
 fn arrow_ink(edges: &[[f64; 6]], angle: f64, px: f64, py: f64) -> Option<Ink> {
-    let (ux, uy) = (angle.cos(), angle.sin());
+    // libm, not std: std's sin/cos are the platform's, and Windows' differ from
+    // the LVZ builder's by an ulp at 45 degrees -- enough to flip the spine's
+    // pixels from one facet to the other.
+    let (ux, uy) = (libm::cos(angle), libm::sin(angle));
     let (u, v) = (px * ux + py * uy, py * ux - px * uy);
     let mut best = f64::INFINITY;
     let mut near = edges[0];

@@ -1608,7 +1608,10 @@ impl Session {
                 self.events.push_back(SessionEvent::ArenaList(arenas));
             }
             S2CPacket::Redirect(r) => self.on_redirect(&r),
-            S2CPacket::Unknown { kind: DARE_HUD, data } => self.events.push_back(SessionEvent::DareHud(data)),
+            S2CPacket::Unknown {
+                kind: DARE_HUD,
+                data,
+            } => self.events.push_back(SessionEvent::DareHud(data)),
             other => self.events.push_back(SessionEvent::Other(Box::new(other))),
         }
     }
@@ -1628,7 +1631,8 @@ impl Session {
             p.position = Some(pos);
             self.events.push_back(SessionEvent::PlayerMoved(pid));
             if pos.weapon.is_some() {
-                self.events.push_back(SessionEvent::PlayerFired { pid, at: pos });
+                self.events
+                    .push_back(SessionEvent::PlayerFired { pid, at: pos });
             }
         }
     }
@@ -3445,5 +3449,4 @@ mod tests {
             "{ev:?}"
         );
     }
-
 }

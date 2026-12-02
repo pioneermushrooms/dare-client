@@ -193,7 +193,11 @@ impl DareHud {
                 let (anchor, dx, dy, style, color) =
                     (r.u8()?, r.i16()?, r.i16()?, r.u8()?, r.u32()?);
                 let label = r.text()?;
-                let total = if r.at_end() { ms } else { r.u32()? as f32 / 1000.0 };
+                let total = if r.at_end() {
+                    ms
+                } else {
+                    r.u32()? as f32 / 1000.0
+                };
                 let (look, large) = look_of(style);
                 let counts_up = flags & 2 != 0;
                 let t = Timer {
@@ -222,7 +226,11 @@ impl DareHud {
                 let ms = r.u16()? as f32 / 1000.0;
                 let (style, color) = (r.u8()?, r.u32()?);
                 let text = r.text()?;
-                let place = if r.at_end() { None } else { Some((r.u8()?.min(11), r.i16()?, r.i16()?)) };
+                let place = if r.at_end() {
+                    None
+                } else {
+                    Some((r.u8()?.min(11), r.i16()?, r.i16()?))
+                };
                 let (look, large) = look_of(style);
                 self.banner = Some(Banner {
                     text,
@@ -237,10 +245,22 @@ impl DareHud {
             4 => self.clear(),
             5 => {
                 let id = r.u8()?;
-                let (anchor, dx, dy, style, color) = (r.u8()?, r.i16()?, r.i16()?, r.u8()?, r.u32()?);
+                let (anchor, dx, dy, style, color) =
+                    (r.u8()?, r.i16()?, r.i16()?, r.u8()?, r.u32()?);
                 let text = r.text()?;
                 let (look, large) = look_of(style);
-                self.texts.insert(id, Text { text, anchor: anchor.min(11), dx, dy, large, look, rgba: rgba(color) });
+                self.texts.insert(
+                    id,
+                    Text {
+                        text,
+                        anchor: anchor.min(11),
+                        dx,
+                        dy,
+                        large,
+                        look,
+                        rgba: rgba(color),
+                    },
+                );
             }
             6 => {
                 let id = r.u8()?;
@@ -248,7 +268,11 @@ impl DareHud {
                 let ms = r.u32()? as f32 / 1000.0;
                 let (x, y, style, color) = (r.u16()?, r.u16()?, r.u8()?, r.u32()?);
                 let label = r.text()?;
-                let total = if r.at_end() { ms } else { r.u32()? as f32 / 1000.0 };
+                let total = if r.at_end() {
+                    ms
+                } else {
+                    r.u32()? as f32 / 1000.0
+                };
                 let (look, large) = look_of(style);
                 let counts_up = flags & 2 != 0;
                 self.map_timers.insert(
@@ -278,7 +302,17 @@ impl DareHud {
                     lines.push((rgba(color), r.text()?));
                 }
                 let (look, large) = look_of(style);
-                self.boards.insert(id, MapBoard { x: x as f32, y: y as f32, look, large, title, lines });
+                self.boards.insert(
+                    id,
+                    MapBoard {
+                        x: x as f32,
+                        y: y as f32,
+                        look,
+                        large,
+                        title,
+                        lines,
+                    },
+                );
             }
             _ => return None,
         }
@@ -302,7 +336,8 @@ impl DareHud {
         }
     }
 
-    /// The timers as shown now, by id: (label, time text). For tests and the HUD.
+    /// The timers as shown now, by id: (label, time text). For tests.
+    #[cfg(test)]
     pub fn lines(&self, now: f32) -> Vec<(u8, String, String)> {
         self.timers
             .iter()
@@ -321,22 +356,32 @@ impl DareHud {
     /// The timers on the map, by id: (label, time text). For tests.
     #[cfg(test)]
     pub fn map_lines(&self, now: f32) -> Vec<(u8, String, String)> {
-        self.map_timers.iter().map(|(&id, t)| (id, t.label.clone(), timer_text(Self::map_value(t, now)))).collect()
+        self.map_timers
+            .iter()
+            .map(|(&id, t)| (id, t.label.clone(), timer_text(Self::map_value(t, now))))
+            .collect()
     }
 
     /// The boards on the map, by id: their lines' text. For tests.
     #[cfg(test)]
     pub fn boards(&self) -> Vec<(u8, Vec<String>)> {
-        self.boards.iter().map(|(&id, b)| (id, b.lines.iter().map(|l| l.1.clone()).collect())).collect()
+        self.boards
+            .iter()
+            .map(|(&id, b)| (id, b.lines.iter().map(|l| l.1.clone()).collect()))
+            .collect()
     }
 
     /// The texts on screen, by id (for tests).
     #[cfg(test)]
     pub fn texts(&self) -> Vec<(u8, String)> {
-        self.texts.iter().map(|(&id, t)| (id, t.text.clone())).collect()
+        self.texts
+            .iter()
+            .map(|(&id, t)| (id, t.text.clone()))
+            .collect()
     }
 
     /// The banner's text while it shows.
+    #[cfg(test)]
     pub fn banner(&self, now: f32) -> Option<&str> {
         self.banner
             .as_ref()
@@ -368,14 +413,33 @@ impl DareHud {
         }
         for t in self.texts.values() {
             let (rx, ry) = refs[t.anchor as usize];
-            looks::draw_text(c, r, rx + t.dx as f32, ry + t.dy as f32, t.look, t.large, t.rgba, &t.text);
+            looks::draw_text(
+                c,
+                r,
+                rx + t.dx as f32,
+                ry + t.dy as f32,
+                t.look,
+                t.large,
+                t.rgba,
+                &t.text,
+            );
         }
         if let Some(b) = self.banner.as_ref().filter(|b| now < b.until) {
             let place = b.place.map(|(a, dx, dy)| {
                 let (rx, ry) = refs[a as usize];
                 (rx + dx as f32, ry + dy as f32)
             });
-            looks::draw_banner(c, r, b.look, b.large, b.rgba, &b.text, now - b.at, b.until - now, place);
+            looks::draw_banner(
+                c,
+                r,
+                b.look,
+                b.large,
+                b.rgba,
+                &b.text,
+                now - b.at,
+                b.until - now,
+                place,
+            );
         }
     }
 
@@ -383,7 +447,10 @@ impl DareHud {
     /// `world` turns map pixels into screen pixels; `ui` draws.
     pub fn draw_map(&self, world: &Canvas, ui: &Canvas, r: &mut Renderer, now: f32) {
         let on_screen = |ux: f32, uy: f32, w: f32, h: f32| {
-            ux + w / 2.0 >= 0.0 && ux - w / 2.0 <= ui.view_w && uy + h / 2.0 >= 0.0 && uy - h / 2.0 <= ui.view_h
+            ux + w / 2.0 >= 0.0
+                && ux - w / 2.0 <= ui.view_w
+                && uy + h / 2.0 >= 0.0
+                && uy - h / 2.0 <= ui.view_h
         };
         for t in self.map_timers.values() {
             let (w, h) = looks::timer_size(t.look, t.large, &t.label);
@@ -411,7 +478,16 @@ impl DareHud {
             let (w, h) = looks::board_size(b.large, &b.title, &b.lines);
             let (ux, uy) = world.world_to_ui(b.x, b.y);
             if on_screen(ux, uy, w, h) {
-                looks::draw_board(ui, r, ux.floor(), (uy - h / 2.0).floor(), b.look, b.large, &b.title, &b.lines);
+                looks::draw_board(
+                    ui,
+                    r,
+                    ux.floor(),
+                    (uy - h / 2.0).floor(),
+                    b.look,
+                    b.large,
+                    &b.title,
+                    &b.lines,
+                );
             }
         }
     }
@@ -488,7 +564,10 @@ mod tests {
     }
 
     /// The same bytes dare-zone's DareHudTests.text_bytes checks.
-    const RED_2: [u8; 19] = [0x3F, 5, 3, 6, 0xFD, 0xFF, 20, 0, 1, 0x44, 0x33, 0x22, 0x11, 5, b'R', b'e', b'd', b' ', b'2'];
+    const RED_2: [u8; 19] = [
+        0x3F, 5, 3, 6, 0xFD, 0xFF, 20, 0, 1, 0x44, 0x33, 0x22, 0x11, 5, b'R', b'e', b'd', b' ',
+        b'2',
+    ];
 
     #[test]
     fn a_text_stays_until_cleared() {
@@ -551,7 +630,9 @@ mod tests {
     #[test]
     fn banner_place_tail() {
         let mut h = DareHud::default();
-        let plain = [0x3F, 3, 0xB8, 0x0B, 11, 0xFF, 0, 0, 0xFF, 3, b'G', b'O', b'!'];
+        let plain = [
+            0x3F, 3, 0xB8, 0x0B, 11, 0xFF, 0, 0, 0xFF, 3, b'G', b'O', b'!',
+        ];
         h.apply(&plain, 0.0);
         assert_eq!(h.banner.as_ref().unwrap().place, None);
         assert_eq!(h.banner.as_ref().unwrap().look, 5);
@@ -564,29 +645,45 @@ mod tests {
     }
 
     /// The same bytes dare-zone's DareHudTests.map_timer_layout checks.
-    const MAP_HOLD: [u8; 26] = [0x3F, 6, 130, 0, 0xB0, 0x36, 0, 0, 0x08, 0x20, 0x2C, 0x01, 8, 0x44, 0x33, 0x22, 0x11, 4, b'H', b'o', b'l', b'd', 0x30, 0x75, 0, 0];
+    const MAP_HOLD: [u8; 26] = [
+        0x3F, 6, 130, 0, 0xB0, 0x36, 0, 0, 0x08, 0x20, 0x2C, 0x01, 8, 0x44, 0x33, 0x22, 0x11, 4,
+        b'H', b'o', b'l', b'd', 0x30, 0x75, 0, 0,
+    ];
 
     #[test]
     fn map_timer_counts_down() {
         let mut h = DareHud::default();
         assert!(h.apply(&MAP_HOLD, 10.0));
-        assert_eq!(h.map_lines(10.0), vec![(130, "Hold".to_string(), "0:14".to_string())]);
-        assert_eq!(h.map_lines(15.5), vec![(130, "Hold".to_string(), "8.5".to_string())]);
+        assert_eq!(
+            h.map_lines(10.0),
+            vec![(130, "Hold".to_string(), "0:14".to_string())]
+        );
+        assert_eq!(
+            h.map_lines(15.5),
+            vec![(130, "Hold".to_string(), "8.5".to_string())]
+        );
         let t = &h.map_timers[&130];
-        assert_eq!((t.x, t.y, t.look, t.large, t.total), (8200.0, 300.0, 4, false, 30.0));
+        assert_eq!(
+            (t.x, t.y, t.look, t.large, t.total),
+            (8200.0, 300.0, 4, false, 30.0)
+        );
         assert!(h.lines(10.0).is_empty()); // not on the screen
     }
 
     /// The same bytes dare-zone's DareHudTests.map_board_layout_and_four_lines_at_most checks.
-    const BOARD: [u8; 36] = [0x3F, 7, 128, 16, 0, 32, 0, 0, 5, b'S', b'c', b'o', b'r', b'e', 2,
-        0xFF, 0, 0, 0xFF, 5, b'R', b'e', b'd', b' ', b'2',
-        0xFF, 0xFF, 0, 0, 6, b'B', b'l', b'u', b'e', b' ', b'1'];
+    const BOARD: [u8; 36] = [
+        0x3F, 7, 128, 16, 0, 32, 0, 0, 5, b'S', b'c', b'o', b'r', b'e', 2, 0xFF, 0, 0, 0xFF, 5,
+        b'R', b'e', b'd', b' ', b'2', 0xFF, 0xFF, 0, 0, 6, b'B', b'l', b'u', b'e', b' ', b'1',
+    ];
 
     #[test]
     fn map_board_lines_and_colours() {
         let mut h = DareHud::default();
         assert!(h.apply(&BOARD, 0.0));
-        assert_eq!(h.boards(), vec![(128, vec!["Red 2".to_string(), "Blue 1".to_string()])]);
+        assert_eq!(
+            h.boards(),
+            vec![(128, vec!["Red 2".to_string(), "Blue 1".to_string()])]
+        );
         let b = &h.boards[&128];
         assert_eq!(b.title, "Score");
         assert_eq!((b.x, b.y), (16.0, 32.0));
