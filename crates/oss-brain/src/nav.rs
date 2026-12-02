@@ -167,9 +167,9 @@ impl Nav {
     /// A search that runs out of budget is not thrown away: it gives the path to
     /// the tile it has seen nearest the goal ([`Route::Partial`]) and keeps its
     /// state, and the next call for the same goal from about the same place
-    /// (within [`RESUME_TILES`]) carries on where it stopped. So a long detour is
+    /// (within `RESUME_TILES` tiles) carries on where it stopped. So a long detour is
     /// found a budget at a time, over a few calls, instead of never; after
-    /// [`MAX_RESUMES`] budgets it stops and keeps the partial path.
+    /// `MAX_RESUMES` budgets it stops and keeps the partial path.
     pub fn path(&mut self, start: (i32, i32), goal: (i32, i32), budget: usize) -> Route {
         self.searches += 1;
         let pending = self.pending.take();

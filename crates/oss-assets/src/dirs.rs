@@ -13,9 +13,9 @@
 use std::path::{Path, PathBuf};
 
 use crate::image::{Image, decode_image};
-use crate::locate::{AssetError, find_entry, is_install, read_file};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::locate::ContinuumDir;
+use crate::locate::{AssetError, find_entry, is_install, read_file};
 use crate::sound::{Sound, decode_wave};
 
 /// Environment variable naming an asset folder that overrides the defaults.

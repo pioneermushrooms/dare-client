@@ -6,8 +6,8 @@ fn main() -> std::io::Result<()> {
     }
 
     // Embed the same bundled files that the native asset loader searches.
-    let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap())
-        .join("../../assets/classic");
+    let root =
+        PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../assets/classic");
     println!("cargo:rerun-if-changed={}", root.display());
 
     // Graphics are needed to draw the first frame, so they are built in. Sounds (5.7 MB of
@@ -16,7 +16,11 @@ fn main() -> std::io::Result<()> {
     // OSS_BUNDLE_SOUNDS=1 to build them in as before.
     println!("cargo:rerun-if-env-changed=OSS_BUNDLE_SOUNDS");
     let bundle_sounds = env::var("OSS_BUNDLE_SOUNDS").is_ok_and(|v| v == "1");
-    let folders: &[&str] = if bundle_sounds { &["graphics", "sound"] } else { &["graphics"] };
+    let folders: &[&str] = if bundle_sounds {
+        &["graphics", "sound"]
+    } else {
+        &["graphics"]
+    };
     let mut assets = String::from("&[\n");
     for &folder in folders {
         let mut entries = fs::read_dir(root.join(folder))?.collect::<Result<Vec<_>, _>>()?;

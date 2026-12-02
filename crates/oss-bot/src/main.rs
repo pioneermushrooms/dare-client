@@ -35,9 +35,9 @@ use oss_session::{
 use oss_sim::fixed::Rng;
 use oss_sim::{Event, Pos, ShipInput, ShipState, World};
 
-use oss_brain::{Brain, Leaving, Nav, SAFE_TILES, px, view};
 use host::{Host, Place, lineup_from_options};
 use lineup::{Entry, Seat};
+use oss_brain::{Brain, Leaving, Nav, SAFE_TILES, px, view};
 use report::{Reports, run_ticks};
 use script::Script;
 use talk::Talk;
@@ -571,7 +571,7 @@ impl Bot {
                 }
                 SessionEvent::LoggedIn => self.log("logged in"),
                 // Our zone's live HUD (timers, banners): logged so zone tests can see them.
-                SessionEvent::DareHud(bytes) => self.log(&format!("dare hud {bytes:02x?}")),
+                SessionEvent::DareHud(bytes) => self.log(format!("dare hud {bytes:02x?}")),
                 SessionEvent::EnteredArena { pid } => {
                     self.me = pid as u16;
                     self.world = None;
