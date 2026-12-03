@@ -1,6 +1,8 @@
 // The browser client's page for any SubSpace zone. Everything zone-specific is in config.json
 // beside this file: the zone, the gateway that carries the game's packets to it, and the page's
 // wording. The game itself is pkg/ (from web/build-client.sh); transport.mjs is its WebTransport link.
+import { setupProblem } from "./setup.mjs";
+
 const here = (path) => new URL(path, import.meta.url);
 const $ = (id) => document.getElementById(id);
 const entry = $("entry");
@@ -307,7 +309,7 @@ try {
     if (left) say(left, true);
   }
 } catch {}
-const missing = await missingFeature();
+const missing = setupProblem(config) || (await missingFeature());
 if (missing) {
   say(missing, true);
 } else {

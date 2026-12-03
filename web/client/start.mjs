@@ -15,6 +15,8 @@ let connectZone = null;
 const WASM = here("pkg/oss_client_bg.wasm");
 const SOUNDS = here("pkg/sounds.pack");
 const GATEWAY = "https://subspacefoundation.com:4443/play/transport";
+// The zone the gateway forwards to. The game has no zone of its own, so the page names it.
+const ZONE = "5.161.238.245:5000";
 const BUILD = here("build.json");
 const ARENA_KEY = "foundation.arena";
 const HEADERS = { "Content-Type": "application/json", "X-Requested-With": "dare-arena" };
@@ -599,6 +601,7 @@ function loadGame() {
     ]);
     await glue.default({ module_or_path: module });
     game = glue;
+    game.configure_zone(ZONE, "", "keyed");
     game.use_page_cache();
     for (const [name, data] of files) game.preload_cached_file(name, data);
     shareShips();
