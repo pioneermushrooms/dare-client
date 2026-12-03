@@ -37,18 +37,20 @@ your own overrides them if you point at one.
 Foundation zone. It adds, among other things, a browser build: the client compiled to
 WebAssembly, drawing with WebGPU and reaching the zone through a small WebTransport gateway.
 Any zone can host it: [web/package/README.md](web/package/README.md) explains how. It builds
-against our fork of the core, [subspace-foundation/oss-core](https://github.com/subspace-foundation/oss-core)
-(branch `netcode-precision-dev9`). The licences are unchanged: GPL-2.0-or-later here, MIT for
+against our fork of the core, [subspace-foundation/oss-core](https://github.com/subspace-foundation/oss-core),
+at the commit named in `oss-core.rev`. The licences are unchanged: GPL-2.0-or-later here, MIT for
 the core.
 
 ## Play
 
 This client uses the shared crates in [oss-core](https://github.com/subspace-foundation/oss-core)
-as a **sibling checkout** named `oss-core`, so clone both side by side:
+as a **sibling checkout** named `oss-core`, so clone both side by side and check the core out
+at the commit this client pins:
 
 ```sh
-git clone -b netcode-precision-dev9 https://github.com/subspace-foundation/oss-core
+git clone https://github.com/subspace-foundation/oss-core
 git clone https://github.com/subspace-foundation/dare-client oss-client
+git -C oss-core checkout "$(cat oss-client/oss-core.rev)"
 cd oss-client
 cargo run --release
 ```
