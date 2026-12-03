@@ -31,8 +31,8 @@ PY
 # built from, client and core, which the page links to (the GPL asks for the source of what is
 # served). SOURCE_URL / CORE_SOURCE_URL name the public repositories (defaults: this fork's).
 python3 - "$output/pkg/oss_client_bg.wasm" "$output/build.json" \
-  "${SOURCE_URL:-https://github.com/pioneermushrooms/dare-client}" \
-  "${CORE_SOURCE_URL:-https://github.com/pioneermushrooms/oss-core}" <<'PY'
+  "${SOURCE_URL:-https://github.com/subspace-foundation/dare-client}" \
+  "${CORE_SOURCE_URL:-https://github.com/subspace-foundation/oss-core}" <<'PY'
 import json, os, subprocess, sys
 wasm, out, client_url, core_url = sys.argv[1:]
 def rev(path):

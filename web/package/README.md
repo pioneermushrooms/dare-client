@@ -4,7 +4,7 @@ This package puts a SubSpace client on your zone's website, so a player can open
 fly with no download and no install. It is the game client, built for the browser, and a
 small gateway that carries its packets to your zone.
 
-The client is the browser build of [dare-client](https://github.com/pioneermushrooms/dare-client),
+The client is the browser build of [dare-client](https://github.com/subspace-foundation/dare-client),
 a fork of DangerMouse's [Open SubSpace](https://github.com/DangerMouseUK/oss-client) client. It
 is written in Rust and runs in the browser through WebAssembly and WebGPU.
 
@@ -17,6 +17,15 @@ is written in Rust and runs in the browser through WebAssembly and WebGPU.
 Browsers cannot send plain UDP, so the page opens a WebTransport session (HTTP/3, over QUIC)
 to the gateway. The gateway gives each player their own UDP socket to the zone and relays
 datagrams both ways. It only ever talks to the one zone you configure.
+
+## Get it
+
+Download `subspace-browser-client-<version>.tar.gz` from the
+[releases](https://github.com/subspace-foundation/subspace-browser-client/releases) and unpack
+it. The tarball has everything below, the built game (`play/pkg/`) included. The
+[subspace-browser-client](https://github.com/subspace-foundation/subspace-browser-client)
+repository holds the same files without the built game, for reading and for tracking changes;
+they are generated from dare-client's `web/package/`, so send changes there.
 
 ## What you need
 
@@ -142,7 +151,7 @@ certificate for a public page.
 ## Licence and credit
 
 The client is free software under the **GNU General Public License, version 2 or later**
-(`LICENSE`). The shared core crates it is built on, [oss-core](https://github.com/pioneermushrooms/oss-core),
+(`LICENSE`). The shared core crates it is built on, [oss-core](https://github.com/subspace-foundation/oss-core),
 are MIT. `SOURCE.txt` and `play/build.json` record the exact commits this package was built
 from, and the page's footer links to them.
 
@@ -159,8 +168,8 @@ the authors of SubSpace or Continuum.
 
 ## Building it yourself
 
-From a dare-client checkout, with [oss-core](https://github.com/pioneermushrooms/oss-core)
-(branch `netcode-precision-dev9`) checked out beside it as `../oss-core`:
+From a dare-client checkout, with [oss-core](https://github.com/subspace-foundation/oss-core)
+checked out beside it as `../oss-core`, at the commit named in dare-client's `oss-core.rev`:
 
 ```sh
 rustup target add wasm32-unknown-unknown
