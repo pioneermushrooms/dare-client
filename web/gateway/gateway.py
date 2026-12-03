@@ -247,7 +247,7 @@ async def main(args):
     cert, key = args.cert, args.key
     if args.self_signed:
         cert, key, digest = self_signed(args.self_signed)
-        log(f"self-signed certificate, valid 13 days; put this in the page's config.json as certHash:")
+        log("self-signed certificate, valid 13 days; put this in the page's config.json as certHash:")
         print(digest, flush=True)
     elif not (cert and key):
         raise SystemExit("--cert and --key are required (or --self-signed DIR for a local test)")

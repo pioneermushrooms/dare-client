@@ -22,7 +22,7 @@ gateway to an address that browsers can reach over UDP, using a TLS certificate
 for the gateway hostname. The default loopback bind is for local testing.
 
 ```sh
-python web/gateway/gateway.py --cert /path/to/fullchain.pem --key /path/to/privkey.pem --zone-ip 127.0.0.1 --zone-port 5000
+python web/gateway/gateway.py --cert /path/to/fullchain.pem --key /path/to/privkey.pem --zone 127.0.0.1:5000 --origin https://zone.example.org
 ```
 
 Serve the eventual browser build from Foundation's HTTPS origin. Point the browser
