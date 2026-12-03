@@ -1,8 +1,18 @@
-"""HTTP/3 WebTransport bridge between a browser and one configured game zone."""
+"""HTTP/3 WebTransport bridge between a browser and one configured game zone.
+
+Browsers cannot send UDP, so the browser client opens a WebTransport session
+here and its datagrams are relayed, one UDP socket per session, to the zone.
+Run it with --help for the options; each one can also come from an environment
+variable (GATEWAY_ZONE, GATEWAY_ORIGIN, ...), as a container passes them.
+"""
 
 import argparse
 import asyncio
+import datetime
+import hashlib
 import ipaddress
+import os
+import socket
 import struct
 import time
 from contextlib import suppress
@@ -32,10 +42,11 @@ class ZoneSocket(asyncio.DatagramProtocol):
 class Gateway(QuicConnectionProtocol):
     active_sessions = 0
 
-    def __init__(self, *args, origin, zone, **kwargs):
+    def __init__(self, *args, origins, zone, path, **kwargs):
         super().__init__(*args, **kwargs)
-        self.origin = origin.encode()
+        self.origins = origins
         self.zone = zone
+        self.path = path
         self.http = None
         self.stream = None
         self.udp = None
@@ -74,16 +85,17 @@ class Gateway(QuicConnectionProtocol):
         if (
             headers.get(b":method") != b"CONNECT"
             or headers.get(b":protocol") != b"webtransport"
-            or headers.get(b":path") != b"/play/transport"
+            or headers.get(b":path") != self.path
         ):
             self.http.send_headers(stream, [(b":status", b"404")], end_stream=True)
-        elif headers.get(b"origin") != self.origin:
+        elif headers.get(b"origin") not in self.origins:
             self.http.send_headers(stream, [(b":status", b"403")], end_stream=True)
         elif message.stream_ended or self.stream is not None or Gateway.active_sessions >= MAX_SESSIONS:
             self.http.send_headers(stream, [(b":status", b"429")], end_stream=True)
         else:
             self.stream = stream
             Gateway.active_sessions += 1
+            log(f"session opened ({Gateway.active_sessions} active)")
             self.opening = asyncio.create_task(self.open_zone(stream))
 
     async def open_zone(self, stream):
@@ -139,6 +151,7 @@ class Gateway(QuicConnectionProtocol):
         if self.stream is not None:
             self.stream = None
             Gateway.active_sessions -= 1
+            log(f"session closed ({Gateway.active_sessions} active)")
 
     def to_zone(self, data):
         if not 0 < len(data) <= MAX_PACKET:
@@ -157,32 +170,132 @@ class Gateway(QuicConnectionProtocol):
             self.transmit()
 
 
+def log(message):
+    print(f"gateway: {message}", flush=True)
+
+
+def resolve_zone(text):
+    """host:port -> (IPv4 address, port). The endpoint record carries IPv4."""
+    host, sep, port = text.rpartition(":")
+    if not sep or not host or not port.isdigit() or not 0 < int(port) < 65536:
+        raise SystemExit(f"--zone must be host:port, not {text!r}")
+    try:
+        infos = socket.getaddrinfo(host.strip("[]"), int(port), socket.AF_INET, socket.SOCK_DGRAM)
+    except socket.gaierror as error:
+        raise SystemExit(f"--zone {text}: {error}")
+    return infos[0][4][0], int(port)
+
+
+def self_signed(directory):
+    """A certificate a browser accepts by hash (serverCertificateHashes): ECDSA
+    P-256, valid for under 14 days. For trying the gateway out and for local
+    tests; a public page should use a CA-signed certificate instead."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "browser gateway")])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(minutes=5))
+        .not_valid_after(now + datetime.timedelta(days=13))
+        .add_extension(
+            x509.SubjectAlternativeName([x509.DNSName("localhost"), x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]),
+            critical=False,
+        )
+        .sign(key, hashes.SHA256())
+    )
+    os.makedirs(directory, exist_ok=True)
+    cert_path = os.path.join(directory, "self-signed.pem")
+    key_path = os.path.join(directory, "self-signed.key")
+    with open(cert_path, "wb") as f:
+        f.write(cert.public_bytes(serialization.Encoding.PEM))
+    with open(os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
+        f.write(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    digest = hashlib.sha256(cert.public_bytes(serialization.Encoding.DER)).hexdigest()
+    return cert_path, key_path, digest
+
+
+async def reload_certificate(config, cert, key):
+    """Picks up a renewed certificate (from Caddy or certbot, say) for new sessions."""
+    seen = os.stat(cert).st_mtime, os.stat(key).st_mtime
+    while True:
+        await asyncio.sleep(600)
+        with suppress(OSError):
+            now = os.stat(cert).st_mtime, os.stat(key).st_mtime
+            if now != seen:
+                try:
+                    config.load_cert_chain(cert, key)
+                    seen = now
+                    log("reloaded the TLS certificate")
+                except Exception as error:  # a half-written renewal: try again later
+                    log(f"could not reload the TLS certificate yet: {error}")
+
+
 async def main(args):
+    zone = resolve_zone(args.zone) if args.zone else (args.zone_ip, args.zone_port)
+    origins = [o.strip().rstrip("/") for value in args.origin for o in value.split(",") if o.strip()]
+    if not origins:
+        raise SystemExit("--origin is required: the https:// address of the page that hosts the client")
+    cert, key = args.cert, args.key
+    if args.self_signed:
+        cert, key, digest = self_signed(args.self_signed)
+        log("self-signed certificate, valid 13 days; put this in the page's config.json as certHash:")
+        print(digest, flush=True)
+    elif not (cert and key):
+        raise SystemExit("--cert and --key are required (or --self-signed DIR for a local test)")
     config = QuicConfiguration(
         is_client=False, alpn_protocols=H3_ALPN, max_datagram_frame_size=65536,
         idle_timeout=IDLE_SECONDS,
     )
-    config.load_cert_chain(args.cert, args.key)
+    config.load_cert_chain(cert, key)
     server = await serve(
         args.bind, args.port, configuration=config, retry=True,
         create_protocol=lambda *a, **kw: Gateway(
-            *a, origin=args.origin, zone=(args.zone_ip, args.zone_port), **kw
+            *a, origins={o.encode() for o in origins}, zone=zone, path=args.path.encode(), **kw
         ),
     )
+    log(f"listening on UDP {args.bind}:{args.port}{args.path}, relaying to zone {zone[0]}:{zone[1]}, "
+        f"for pages at {', '.join(origins)}")
+    reloading = asyncio.create_task(reload_certificate(config, cert, key))
     try:
         await asyncio.Future()
     finally:
+        reloading.cancel()
         server.close()
 
 
+def env(name, default=None):
+    return os.environ.get(f"GATEWAY_{name}", default)
+
+
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bind", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=4443)
-    parser.add_argument("--origin", default="https://subspacefoundation.com")
-    parser.add_argument("--zone-ip", type=lambda value: str(ipaddress.ip_address(value)), default="127.0.0.1")
-    parser.add_argument("--zone-port", type=int, default=5000)
-    parser.add_argument("--cert", required=True)
-    parser.add_argument("--key", required=True)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--zone", default=env("ZONE"),
+                        help="the zone's game port as host:port, e.g. 127.0.0.1:5000 (GATEWAY_ZONE)")
+    parser.add_argument("--origin", action="append", default=[env("ORIGIN")] if env("ORIGIN") else [],
+                        help="the page's origin, e.g. https://zone.example.org; repeat or comma-separate "
+                             "for more than one (GATEWAY_ORIGIN)")
+    parser.add_argument("--bind", default=env("BIND", "127.0.0.1"),
+                        help="address to listen on; 0.0.0.0 for every interface (GATEWAY_BIND)")
+    parser.add_argument("--port", type=int, default=int(env("PORT", "4443")), help="UDP port (GATEWAY_PORT)")
+    parser.add_argument("--path", default=env("PATH_PREFIX", "/play/transport"),
+                        help="the WebTransport path the page asks for (GATEWAY_PATH_PREFIX)")
+    parser.add_argument("--cert", default=env("CERT"), help="TLS certificate chain, PEM (GATEWAY_CERT)")
+    parser.add_argument("--key", default=env("KEY"), help="TLS private key, PEM (GATEWAY_KEY)")
+    parser.add_argument("--self-signed", metavar="DIR", default=env("SELF_SIGNED"),
+                        help="make a short-lived certificate in DIR and print its hash instead of "
+                             "--cert/--key; for local tests (GATEWAY_SELF_SIGNED)")
+    # The older pair, still read: --zone wins when both are given.
+    parser.add_argument("--zone-ip", type=lambda value: str(ipaddress.ip_address(value)), default="127.0.0.1",
+                        help=argparse.SUPPRESS)
+    parser.add_argument("--zone-port", type=int, default=5000, help=argparse.SUPPRESS)
     with suppress(KeyboardInterrupt):
         asyncio.run(main(parser.parse_args()))

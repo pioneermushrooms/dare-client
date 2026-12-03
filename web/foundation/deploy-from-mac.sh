@@ -18,7 +18,7 @@ if [[ "$(wasm-bindgen --version 2>/dev/null || true)" != 'wasm-bindgen 0.2.130' 
   export PATH="$scratch/tools/bin:$PATH"
 fi
 "$scratch/dare-client/web/build-client.sh" "$scratch/build"
-cp "$scratch/dare-client/web/install-foundation.sh" "$scratch/install.sh"
+cp "$scratch/dare-client/web/foundation/install-foundation.sh" "$scratch/install.sh"
 tar -czf "$scratch/upload.tar.gz" -C "$scratch" build install.sh
 
 remote="$(ssh "$host" 'mktemp -d /tmp/foundation-play.XXXXXXXX')"

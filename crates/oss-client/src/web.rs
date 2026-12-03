@@ -407,7 +407,115 @@ pub fn start_dare(local: Option<String>) -> Result<(), JsValue> {
     crate::run(options).map_err(|error| JsValue::from_str(&error))
 }
 
-/// Starts the game straight in the Foundation zone, signed in as `name`, without the
+// ---- which zone the page plays on ------------------------------------------------------------
+
+/// The zone a page set up with [`configure_zone`]. Without that call it is the
+/// Foundation zone, as the Foundation site's page has always had it.
+#[derive(Debug, Clone)]
+struct Zone {
+    /// `host:port` as the game names the zone. The gateway decides where the
+    /// packets really go; this is the name the session keeps for it.
+    server: String,
+    /// `--security` for the connection (empty: the browser's default, VIE).
+    security: String,
+    /// Whether the client answers with the keyed executable checksum (`None`:
+    /// as the native client would for this zone).
+    keyed: Option<bool>,
+    /// Set by [`configure_zone`]; false for the Foundation default.
+    configured: bool,
+}
+
+impl Zone {
+    fn foundation() -> Self {
+        Self {
+            server: crate::game::login::DEFAULT_ZONE.to_string(),
+            security: String::new(),
+            keyed: Some(true),
+            configured: false,
+        }
+    }
+
+    fn allows(&self, server: &str) -> bool {
+        if self.configured {
+            server.trim().eq_ignore_ascii_case(&self.server)
+        } else {
+            crate::game::online::is_foundation(server)
+        }
+    }
+}
+
+static ZONE: std::sync::Mutex<Option<Zone>> = std::sync::Mutex::new(None);
+
+fn zone() -> Zone {
+    ZONE.lock()
+        .ok()
+        .and_then(|zone| zone.clone())
+        .unwrap_or_else(Zone::foundation)
+}
+
+/// Whether the browser answers `server`'s security check with the keyed
+/// executable checksum: always on the Foundation default, else as the page set
+/// it up, or as the native client would for that zone.
+pub(crate) fn keyed_checksum(server: &str) -> bool {
+    zone()
+        .keyed
+        .unwrap_or_else(|| crate::game::online::is_foundation(server))
+}
+
+/// Sets up the zone the game plays on, for a page hosted by any zone. Call it
+/// once, before [`start_dare_in`]; a page that never calls it plays on Foundation.
+///
+/// - `server` is the zone as `host:port`. The page's gateway forwards to it;
+///   the game refuses any other address (a redirect elsewhere, say), since the
+///   browser cannot reach it.
+/// - `security` is `vie`, `opensec` or empty for the browser's default (VIE).
+///   The browser cannot step down from one to the other mid-connection.
+/// - `checksum` is `keyed`, `zero` or empty (`auto`) for what the native client
+///   sends that zone: the keyed value on Foundation, zero elsewhere, like the
+///   original 1.34 client.
+#[wasm_bindgen]
+pub fn configure_zone(server: &str, security: &str, checksum: &str) -> Result<(), JsValue> {
+    let server = server.trim();
+    let port_ok = server
+        .rsplit_once(':')
+        .is_some_and(|(host, port)| !host.is_empty() && port.parse::<u16>().is_ok_and(|p| p > 0));
+    if !port_ok {
+        return Err(JsValue::from_str("the zone must be written host:port"));
+    }
+    let security = security.trim().to_ascii_lowercase();
+    let security = match security.as_str() {
+        "" | "auto" => String::new(),
+        "vie" | "opensec" => security,
+        other => {
+            return Err(JsValue::from_str(&format!(
+                "security must be vie or opensec, not `{other}`"
+            )));
+        }
+    };
+    let keyed = match checksum.trim().to_ascii_lowercase().as_str() {
+        "" | "auto" => None,
+        "keyed" => Some(true),
+        "zero" => Some(false),
+        other => {
+            return Err(JsValue::from_str(&format!(
+                "checksum must be auto, keyed or zero, not `{other}`"
+            )));
+        }
+    };
+    let zone = Zone {
+        server: server.to_ascii_lowercase(),
+        security,
+        keyed,
+        configured: true,
+    };
+    *ZONE
+        .lock()
+        .map_err(|_| JsValue::from_str("zone settings unavailable"))? = Some(zone);
+    Ok(())
+}
+
+/// Starts the game straight in the page's zone (Foundation unless
+/// [`configure_zone`] said otherwise), signed in as `name`, without the
 /// start-up screen: the page has already signed the pilot in, and `password` is what
 /// it was given to log in with. `arena` is the arena to enter, or empty for any
 /// public one. `settings` is the pilot's own keys and macros, as the `[keys]` and
@@ -434,14 +542,19 @@ pub fn start_dare_in(
             "A pilot name is needed to start in the zone",
         ));
     }
+    let zone = zone();
     let mut args = vec![
         "--server".to_string(),
-        "5.161.238.245:5000".to_string(),
+        zone.server.clone(),
         "--name".to_string(),
         name.to_string(),
         "--password".to_string(),
         password.to_string(),
     ];
+    if !zone.security.is_empty() {
+        args.push("--security".to_string());
+        args.push(zone.security.clone());
+    }
     let arena = arena.trim();
     if !arena.is_empty() {
         args.push("--arena".to_string());
@@ -497,8 +610,10 @@ pub(crate) struct WebDriver {
 
 impl WebDriver {
     pub fn connect(server: &str) -> io::Result<Self> {
-        if !crate::game::online::is_foundation(server) {
-            return Err(io::Error::other("Browser play connects to Foundation only"));
+        if !zone().allows(server) {
+            return Err(io::Error::other(
+                "The browser reaches only the zone this page was set up for",
+            ));
         }
         let link = open_gateway()
             .map_err(|error| io::Error::other(format!("browser transport: {error:?}")))?;

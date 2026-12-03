@@ -1,11 +1,19 @@
 // Browser-side datagrams for the shared Dare session. The caller owns the
 // Session's monotonic clock and passes inbound bytes to handle_datagram().
-export async function connectZone(endpoint, onDatagram, onDisconnect) {
+// `certHash` (optional) is the hex SHA-256 of a short-lived self-signed gateway
+// certificate (gateway.py --self-signed), for a gateway without a CA-signed one.
+export async function connectZone(endpoint, onDatagram, onDisconnect, { certHash } = {}) {
   if (typeof WebTransport === "undefined") {
     throw new Error("This browser does not support WebTransport.");
   }
 
-  const transport = new WebTransport(endpoint, { requireUnreliable: true });
+  const options = { requireUnreliable: true };
+  if (certHash) {
+    const hex = String(certHash).replace(/[^0-9a-f]/gi, "");
+    const value = new Uint8Array(hex.match(/../g).map((byte) => parseInt(byte, 16)));
+    options.serverCertificateHashes = [{ algorithm: "sha-256", value }];
+  }
+  const transport = new WebTransport(endpoint, options);
   void transport.closed.catch(() => {});
   let serverIp;
   let boundPort;

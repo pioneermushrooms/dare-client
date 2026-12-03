@@ -12,3 +12,6 @@ CLAUDE.local.md
 
 # Python bytecode from the skin generator
 __pycache__/
+
+# web/package.sh output
+/dist/

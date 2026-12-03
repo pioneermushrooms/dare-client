@@ -1,0 +1,28 @@
+# systemd unit for the gateway without Docker. Copy to /etc/systemd/system/, edit the
+# ExecStart line, then: systemctl daemon-reload && systemctl enable --now subspace-gateway
+#
+#   python3 -m venv /opt/subspace-gateway/.venv
+#   /opt/subspace-gateway/.venv/bin/pip install -r requirements.txt
+#   cp gateway.py /opt/subspace-gateway/
+[Unit]
+Description=SubSpace browser client WebTransport gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+NoNewPrivileges=yes
+# The certificate's files are read as root and handed to the service, so the gateway's own
+# user needs no access to them. Restart after a renewal (or let the gateway reload by itself
+# by pointing --cert/--key at files it can read).
+LoadCredential=cert.pem:/etc/letsencrypt/live/zone.example.org/fullchain.pem
+LoadCredential=key.pem:/etc/letsencrypt/live/zone.example.org/privkey.pem
+ExecStart=/opt/subspace-gateway/.venv/bin/python -u /opt/subspace-gateway/gateway.py \
+  --bind 0.0.0.0 --port 4443 \
+  --zone 127.0.0.1:5000 \
+  --origin https://zone.example.org \
+  --cert %d/cert.pem --key %d/key.pem
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

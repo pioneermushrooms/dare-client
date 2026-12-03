@@ -1,0 +1,19 @@
+# docker compose up -d   (from this folder; edit the three lines marked EDIT first)
+services:
+  gateway:
+    build: .
+    restart: unless-stopped
+    # Host networking, so the zone's own UDP port is reachable at 127.0.0.1 when it runs on this
+    # machine, and UDP 4443 is published as is. (Linux. On Docker Desktop, drop network_mode,
+    # add `ports: ["4443:4443/udp"]` and use host.docker.internal:5000 for the zone.)
+    network_mode: host
+    environment:
+      GATEWAY_ZONE: "127.0.0.1:5000"                 # EDIT: your zone's game port, host:port
+      GATEWAY_ORIGIN: "https://zone.example.org"     # EDIT: the address of the page that hosts /play/
+      GATEWAY_CERT: /certs/fullchain.pem
+      GATEWAY_KEY: /certs/privkey.pem
+    volumes:
+      # EDIT: a folder holding a certificate for the gateway's hostname (the page's own works),
+      # e.g. certbot's /etc/letsencrypt/live/zone.example.org. Renewals are picked up by themselves.
+      - /etc/letsencrypt/live/zone.example.org:/certs:ro
+      - /etc/letsencrypt/archive/zone.example.org:/archive/zone.example.org:ro
