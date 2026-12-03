@@ -2,6 +2,7 @@
 # Builds the browser client package for any zone: dist/subspace-browser-client-<version>.tar.gz
 #
 #   web/package.sh [--allow-dirty] [OUTPUT_DIRECTORY]   (default: dist/)
+#   PACKAGE_VERSION=0.1.0 web/package.sh                (names the release)
 #
 # It holds play/ (the page and the game, to serve as static files), gateway/ (the WebTransport
 # gateway, with a Dockerfile, a compose file and a systemd unit), examples/ (Caddy and nginx) and
@@ -28,7 +29,10 @@ for repo in . ../oss-core; do
   fi
 done
 
-version="$(git describe --tags --always --dirty)"
+# PACKAGE_VERSION names a release; otherwise the latest v* tag (deploy tags are not versions) or
+# the commit. A slash would make a directory of the file name.
+version="${PACKAGE_VERSION:-$(git describe --tags --always --dirty --match 'v*')}"
+version="${version//\//-}"
 name="subspace-browser-client-$version"
 stage="$(mktemp -d)"
 trap 'rm -rf -- "$stage"' EXIT
