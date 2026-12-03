@@ -41,7 +41,7 @@ pkg="$stage/$name"
 bash web/build-client.sh "$pkg/play"
 # The Foundation site's own page and loader are not part of the package; this page is.
 rm -f -- "$pkg/play/index.html" "$pkg/play/start.mjs"
-install -m 0644 web/package/play/index.html web/package/play/play.mjs web/package/play/play.css \
+install -m 0644 web/package/play/index.html web/package/play/play.mjs web/package/play/play.css web/package/play/setup.mjs \
   web/package/play/config.json "$pkg/play/"
 # (types for the generated JS; not served)
 rm -f -- "$pkg/play/pkg/"*.d.ts

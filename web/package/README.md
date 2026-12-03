@@ -53,6 +53,9 @@ is about 8 MB, or 2–3 MB compressed.
 
 ### 2. Edit `play/config.json`
 
+The page ships with `zone` and `gateway` blank and won't start until both are set; it says
+which is missing. Nothing in the package points at any zone of its own.
+
 ```json
 {
   "name": "My Zone",

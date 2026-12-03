@@ -409,8 +409,8 @@ pub fn start_dare(local: Option<String>) -> Result<(), JsValue> {
 
 // ---- which zone the page plays on ------------------------------------------------------------
 
-/// The zone a page set up with [`configure_zone`]. Without that call it is the
-/// Foundation zone, as the Foundation site's page has always had it.
+/// The zone a page set up with [`configure_zone`]. The browser build has no zone
+/// of its own: until the page names one, the game connects nowhere.
 #[derive(Debug, Clone)]
 struct Zone {
     /// `host:port` as the game names the zone. The gateway decides where the
@@ -421,49 +421,36 @@ struct Zone {
     /// Whether the client answers with the keyed executable checksum (`None`:
     /// as the native client would for this zone).
     keyed: Option<bool>,
-    /// Set by [`configure_zone`]; false for the Foundation default.
-    configured: bool,
 }
 
 impl Zone {
-    fn foundation() -> Self {
-        Self {
-            server: crate::game::login::DEFAULT_ZONE.to_string(),
-            security: String::new(),
-            keyed: Some(true),
-            configured: false,
-        }
-    }
-
     fn allows(&self, server: &str) -> bool {
-        if self.configured {
-            server.trim().eq_ignore_ascii_case(&self.server)
-        } else {
-            crate::game::online::is_foundation(server)
-        }
+        server.trim().eq_ignore_ascii_case(&self.server)
     }
 }
 
 static ZONE: std::sync::Mutex<Option<Zone>> = std::sync::Mutex::new(None);
 
-fn zone() -> Zone {
-    ZONE.lock()
-        .ok()
-        .and_then(|zone| zone.clone())
-        .unwrap_or_else(Zone::foundation)
+/// The page's zone, or `None` before [`configure_zone`].
+fn zone() -> Option<Zone> {
+    ZONE.lock().ok().and_then(|zone| zone.clone())
 }
 
+/// What the game says when a page starts it without naming its zone.
+const NO_ZONE: &str =
+    "This page hasn't set its zone: call configure_zone(server, security, checksum) first";
+
 /// Whether the browser answers `server`'s security check with the keyed
-/// executable checksum: always on the Foundation default, else as the page set
-/// it up, or as the native client would for that zone.
+/// executable checksum: as the page set it up, or as the native client would
+/// for that zone.
 pub(crate) fn keyed_checksum(server: &str) -> bool {
     zone()
-        .keyed
+        .and_then(|zone| zone.keyed)
         .unwrap_or_else(|| crate::game::online::is_foundation(server))
 }
 
 /// Sets up the zone the game plays on, for a page hosted by any zone. Call it
-/// once, before [`start_dare_in`]; a page that never calls it plays on Foundation.
+/// once, before [`start_dare_in`]; until it is called the game connects nowhere.
 ///
 /// - `server` is the zone as `host:port`. The page's gateway forwards to it;
 ///   the game refuses any other address (a redirect elsewhere, say), since the
@@ -506,7 +493,6 @@ pub fn configure_zone(server: &str, security: &str, checksum: &str) -> Result<()
         server: server.to_ascii_lowercase(),
         security,
         keyed,
-        configured: true,
     };
     *ZONE
         .lock()
@@ -514,8 +500,8 @@ pub fn configure_zone(server: &str, security: &str, checksum: &str) -> Result<()
     Ok(())
 }
 
-/// Starts the game straight in the page's zone (Foundation unless
-/// [`configure_zone`] said otherwise), signed in as `name`, without the
+/// Starts the game straight in the zone the page set with [`configure_zone`]
+/// (an error before that), signed in as `name`, without the
 /// start-up screen: the page has already signed the pilot in, and `password` is what
 /// it was given to log in with. `arena` is the arena to enter, or empty for any
 /// public one. `settings` is the pilot's own keys and macros, as the `[keys]` and
@@ -542,7 +528,7 @@ pub fn start_dare_in(
             "A pilot name is needed to start in the zone",
         ));
     }
-    let zone = zone();
+    let zone = zone().ok_or_else(|| JsValue::from_str(NO_ZONE))?;
     let mut args = vec![
         "--server".to_string(),
         zone.server.clone(),
@@ -610,10 +596,14 @@ pub(crate) struct WebDriver {
 
 impl WebDriver {
     pub fn connect(server: &str) -> io::Result<Self> {
-        if !zone().allows(server) {
-            return Err(io::Error::other(
-                "The browser reaches only the zone this page was set up for",
-            ));
+        match zone() {
+            None => return Err(io::Error::other(NO_ZONE)),
+            Some(zone) if !zone.allows(server) => {
+                return Err(io::Error::other(
+                    "The browser reaches only the zone this page was set up for",
+                ));
+            }
+            Some(_) => {}
         }
         let link = open_gateway()
             .map_err(|error| io::Error::other(format!("browser transport: {error:?}")))?;
