@@ -1,8 +1,8 @@
 {
   "name": "My Zone",
   "blurb": "Play in your browser. No download, no install.",
-  "zone": "127.0.0.1:5000",
-  "gateway": "https://play.example.org:4443/play/transport",
+  "zone": "",
+  "gateway": "",
   "certHash": "",
   "security": "vie",
   "checksum": "auto",
