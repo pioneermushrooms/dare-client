@@ -84,10 +84,11 @@ impl Sandbox {
         if crate::web::open_graphics() {
             return;
         }
-        self.message(
-            "Custom graphics are in browser play at subspacefoundation.com.",
-            color::YELLOW,
-        );
+        #[cfg(target_arch = "wasm32")]
+        let text = "This page doesn't offer custom graphics.";
+        #[cfg(not(target_arch = "wasm32"))]
+        let text = "Custom graphics are in browser play at subspacefoundation.com.";
+        self.message(text, color::YELLOW);
     }
 
     /// Q on the menu, or `?quit`: leave the game and go back to the front end.

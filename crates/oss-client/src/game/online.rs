@@ -57,6 +57,17 @@ impl Default for Supplied {
 }
 
 /// Whether `server` is the Foundation zone, by either of its addresses.
+///
+/// Never, in the browser build: it carries no zone's address, and a page that
+/// needs Foundation's behaviour (the keyed checksum) asks for it with
+/// `configure_zone`.
+#[cfg(target_arch = "wasm32")]
+pub fn is_foundation(_server: &str) -> bool {
+    false
+}
+
+/// Whether `server` is the Foundation zone, by either of its addresses.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn is_foundation(server: &str) -> bool {
     let server = server.trim().to_ascii_lowercase();
     matches!(
