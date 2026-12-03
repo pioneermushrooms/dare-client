@@ -30,7 +30,12 @@ use oss_session::{MAX_NAME, SPECTATOR, name_refusal};
 pub const FILE_NAME: &str = "login.ini";
 const MAX_FIELD: usize = 64;
 /// The zone the start-up screen offers before the player has picked one.
+#[cfg(not(target_arch = "wasm32"))]
 pub const DEFAULT_ZONE: &str = "5.161.238.245:5000";
+/// None in the browser build: it carries no zone of its own, and the page that
+/// hosts it names its zone (`configure_zone`).
+#[cfg(target_arch = "wasm32")]
+pub const DEFAULT_ZONE: &str = "";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {

@@ -46,6 +46,11 @@ install -m 0644 web/package/play/index.html web/package/play/play.mjs web/packag
 # (types for the generated JS; not served)
 rm -f -- "$pkg/play/pkg/"*.d.ts
 
+# The package is a blank template: neither the game nor the page may carry Foundation's own zone.
+if LC_ALL=C grep -raqE '5\.161\.238\.245|subspacefoundation\.com' "$pkg/play"; then
+  echo "the package's play/ names Foundation's zone; the browser build must carry no zone" >&2
+  exit 1
+fi
 mkdir -p "$pkg/gateway" "$pkg/examples"
 install -m 0644 web/gateway/gateway.py web/gateway/requirements.txt web/package/gateway/* "$pkg/gateway/"
 install -m 0644 web/package/examples/* "$pkg/examples/"
