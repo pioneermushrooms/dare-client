@@ -419,7 +419,7 @@ struct Zone {
     /// `--security` for the connection (empty: the browser's default, VIE).
     security: String,
     /// Whether the client answers with the keyed executable checksum (`None`:
-    /// as the native client would for this zone).
+    /// `auto`, which is zero, like the 1.34 client).
     keyed: Option<bool>,
 }
 
@@ -440,13 +440,11 @@ fn zone() -> Option<Zone> {
 const NO_ZONE: &str =
     "This page hasn't set its zone: call configure_zone(server, security, checksum) first";
 
-/// Whether the browser answers `server`'s security check with the keyed
-/// executable checksum: as the page set it up, or as the native client would
-/// for that zone.
-pub(crate) fn keyed_checksum(server: &str) -> bool {
-    zone()
-        .and_then(|zone| zone.keyed)
-        .unwrap_or_else(|| crate::game::online::is_foundation(server))
+/// Whether the browser answers the zone's security check with the keyed
+/// executable checksum: only when the page asked for it (`keyed`). The browser
+/// build knows no zone by address, so `auto` is zero, like the 1.34 client.
+pub(crate) fn keyed_checksum(_server: &str) -> bool {
+    zone().and_then(|zone| zone.keyed).unwrap_or(false)
 }
 
 /// Sets up the zone the game plays on, for a page hosted by any zone. Call it
@@ -457,9 +455,8 @@ pub(crate) fn keyed_checksum(server: &str) -> bool {
 ///   browser cannot reach it.
 /// - `security` is `vie`, `opensec` or empty for the browser's default (VIE).
 ///   The browser cannot step down from one to the other mid-connection.
-/// - `checksum` is `keyed`, `zero` or empty (`auto`) for what the native client
-///   sends that zone: the keyed value on Foundation, zero elsewhere, like the
-///   original 1.34 client.
+/// - `checksum` is `keyed`, `zero` or empty (`auto`, which is zero, like the
+///   original 1.34 client). Name `keyed` for a zone that checks it.
 #[wasm_bindgen]
 pub fn configure_zone(server: &str, security: &str, checksum: &str) -> Result<(), JsValue> {
     let server = server.trim();
