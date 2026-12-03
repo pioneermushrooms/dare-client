@@ -2,7 +2,7 @@
 set -euo pipefail
 core="${DARE_CORE_CHECKOUT:-$HOME/oss-src/oss-core}"
 core_revision=eae56a0016474ef9883eb74d47ba8864f019f5e8
-repo=https://github.com/pioneermushrooms/dare-client.git
+repo=https://github.com/subspace-foundation/dare-client.git
 ref=foundation-browser-parity
 host=root@5.161.238.245
 
